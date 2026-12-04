@@ -476,8 +476,12 @@ body.is-reordering .after-lift { display: none; }
 /* A rest day reminder in the cycle */
 .rest-word { color: var(--text-secondary); font-size: var(--fs-small); font-weight: 600; }
 
-/* Dragging a card: a copy follows the finger, outlined in white */
-.drag-ghost {
+/* Dragging a card: a copy follows the finger, outlined in white.
+   "body > " makes this rule stronger than the card's own classes (.swipe-row, .workout-card set
+   position: relative further down the file). Without it the copy wasn't fixed to the screen: it sat
+   at the very bottom of the page, away from the finger, and made the page taller as it moved, which
+   shifted the list under a still finger. */
+body > .drag-ghost {
   position: fixed;
   top: 0;
   left: 0;
@@ -487,7 +491,7 @@ body.is-reordering .after-lift { display: none; }
   outline: var(--focus-ring) solid var(--text-primary);
   opacity: 0.95;
 }
-.workout-card.is-dragging, .preview-ex.is-dragging { opacity: 0.3; }
+.workout-card.is-dragging, .preview-ex.is-dragging, .workout-ex.is-dragging { opacity: 0.3; }
 
 /* While an exercise is held: every card shrinks to its name, so the whole list fits on screen */
 body.is-reordering #plan-list .collapse,
@@ -516,7 +520,10 @@ body.is-reordering .drag-ghost .chev { display: none; }
 .start-row.is-empty { justify-content: flex-end; }
 .sets-step { flex: 0 0 56px; padding: 0; font-size: var(--fs-stat); font-weight: 600; }
 .row.range-row #ex-sets { flex: 1; min-width: 0; text-align: center; }
-body.is-dragging { -webkit-user-select: none; user-select: none; }
+/* overflow-anchor: none turns off the browser's "scroll anchoring" while a card is held. Moving the
+   other cards around to make room made the browser scroll the page to keep some card in place, so
+   the list slid under a still finger, the gap moved again, and it ran away to the top or bottom. */
+body.is-dragging { -webkit-user-select: none; user-select: none; overflow-anchor: none; }
 
 /* The + button: a green rounded square with a black plus, in the tab bar between Cardio and
    Profile (the one solid green fill that isn't "done"). It isn't a tab, so it must not look like

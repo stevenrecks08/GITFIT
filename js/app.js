@@ -1944,6 +1944,9 @@ function reorderUnderFinger() {
   others.slice(0, place).forEach(card => list.insertBefore(card, drag.card));
   others.slice(place).forEach(card => list.append(card));
   [...list.children].forEach((card, i) => { card.querySelector('.ex-num, .cycle-num').textContent = i + 1; });
+  // The copy under the finger shows the number of the place it would drop into, like its gap.
+  const ghostNum = drag.ghost.querySelector('.ex-num, .cycle-num');
+  if (ghostNum) ghostNum.textContent = place + 1;
 }
 
 function moveGhost() {
