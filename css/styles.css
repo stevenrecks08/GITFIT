@@ -1492,6 +1492,11 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 .chart-key span { display: flex; align-items: center; gap: 8px; }
 .chart-key i { display: block; width: 14px; height: 2.5px; border-radius: var(--r-pill); background: var(--success); }
 .chart-key i.key-single { height: 1.5px; background: var(--text-secondary); }
+/* Body weight: each weigh-in is a small gray dot under the green trend line */
+.chart-raw-dot { fill: var(--text-secondary); }
+.chart-key i.key-raw { width: 5px; height: 5px; border-radius: var(--r-round); background: var(--text-secondary); }
+.bw-rate { margin-bottom: 4px; color: var(--text-primary); }
+.bw-scale { margin: 0 0 12px; font-size: var(--fs-small); color: var(--text-secondary); }
 .chart-key i.key-pr { box-sizing: content-box; width: 8px; height: 8px; border: 2px solid var(--text-primary); border-radius: var(--r-round); background: var(--success); }
 
 /* Calendars (exercise log, Cardio tab, Past workouts): a day with something logged has a green

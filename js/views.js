@@ -338,6 +338,48 @@ function maxChart(points, emptyNote, singles = [], label = 'Estimated max', sele
     </svg>${key}`;
 }
 
+// Body weight graph, from the first weigh-in to today: every weigh-in as a small gray dot, and the
+// trend as the bold green line over them, ending in a dot at today's trend weight.
+//   days = Stats.bodyWeightTrend().days: [{ day, lbs, trend }], oldest first (weights in lbs)
+function trendChart(days) {
+  if (!days.length) return maxChart([], 'Log your weight to start the graph');
+  const W = 320, H = 170, L = 40, R = 10, T = 10, B = 24; // the same size and margins as maxChart()
+  const show = lbs => Number(Units.showWeight(lbs));
+  const pts = days.map(d => ({ time: fromDayKey(d.day).getTime(), raw: show(d.lbs), trend: show(d.trend) }));
+  const t0 = pts[0].time;
+  const t1 = Math.max(Date.now(), pts[pts.length - 1].time);
+  const values = pts.flatMap(p => [p.raw, p.trend]);
+  const pad = Math.max((Math.max(...values) - Math.min(...values)) * 0.15, 1); // hugs the numbers
+  const lo = Math.min(...values) - pad;
+  const hi = Math.max(...values) + pad;
+  const x = t => (t1 === t0 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0) * (W - L - R));
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const at = (t, v) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`;
+
+  const grid = [lo, (lo + hi) / 2, hi].map(v => `
+    <line class="chart-grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
+    <text class="chart-label" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`).join('');
+  const raw = pts.map(p => `<circle class="chart-raw-dot" cx="${x(p.time).toFixed(1)}" cy="${y(p.raw).toFixed(1)}" r="2.5"/>`).join('');
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${at(p.time, p.trend)}`).join(' ');
+  const end = pts[pts.length - 1];
+  const xLabels = t1 === t0
+    ? `<text class="chart-label" x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">Today</text>`
+    : `<text class="chart-label" x="${L}" y="${H - 6}">${shortDate(t0)}</text>
+       <text class="chart-label" x="${W - R}" y="${H - 6}" text-anchor="end">Today</text>`;
+  return `
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Body weight trend over time">
+      ${grid}
+      ${raw}
+      <path class="chart-line" d="${line}"/>
+      <circle class="chart-dot" cx="${x(end.time).toFixed(1)}" cy="${y(end.trend).toFixed(1)}" r="3"/>
+      ${xLabels}
+    </svg>
+    <p class="chart-key">
+      <span><i></i>Trend</span>
+      <span><i class="key-raw"></i>Weigh-ins</span>
+    </p>`;
+}
+
 // Month calendar. Days in `logged` are tappable; all others are grayed out.
 // minMonth/maxMonth ('YYYY-MM') limit the arrows. emptyNote is written over it when set.
 // prefix = the start of the action names its taps run: "log-day" and "log-month" for an exercise's log.
@@ -1634,21 +1676,27 @@ const Views = {
       </div>`;
   },
 
-  // ---------- Body weight (on Profile): log today's weight, see it over time ----------
+  // ---------- Body weight (on Profile): log today's weight, see the trend ----------
+  // The big number is the trend weight (Stats.bodyWeightTrend(): smoothed, so one heavy day doesn't
+  // hide the real direction), then the rate per week, then what the scale said last, smaller.
   bodyWeightCard() {
-    const log = Store.data.bodyWeightLog;
     const unit = Units.weightUnit();
-    const latest = log[log.length - 1];
-    const points = log.map(e => ({ time: fromDayKey(e.day).getTime(), value: Number(Units.showWeight(e.lbs)) }));
-    const change = latest && log.length > 1 ? Number(Units.showWeight(latest.lbs)) - points[0].value : null;
-    const changeText = change == null ? '' : change === 0 ? `No change since ${shortDate(fromDayKey(log[0].day))}`
-      : `${change > 0 ? '+' : '−'}${Number(Math.abs(change).toFixed(1))} ${unit} since ${shortDate(fromDayKey(log[0].day))}`;
+    const { days, trend, latest, rate } = Stats.bodyWeightTrend();
+    let rateText = '&nbsp;';
+    if (rate !== null) {
+      const shown = Units.showWeight(Math.abs(rate)); // (lbs or kg, rounded to 0.1)
+      rateText = Number(shown) === 0 ? `Steady: 0 ${unit}/week (last ${RATE_WINDOW_DAYS} days)`
+        : `${rate > 0 ? '+' : '−'}${shown} ${unit}/week (last ${RATE_WINDOW_DAYS} days)`;
+    } else if (latest) {
+      rateText = `Keep logging: your weekly rate shows after ${RATE_MIN_HISTORY_DAYS} days and ${RATE_MIN_WEIGH_INS} weigh-ins in ${RATE_WINDOW_DAYS} days`;
+    }
     return `
       <h2>Body weight</h2>
       <div class="card">
-        <p class="log-max ${latest ? '' : 'is-blank'}">${latest ? `${Units.showWeight(latest.lbs)} <span>${unit}</span>` : '—'}</p>
-        <p class="log-sub">${changeText || (latest ? `Logged ${shortDate(fromDayKey(latest.day))}` : '&nbsp;')}</p>
-        ${maxChart(points, 'Log your weight to start the graph', [], 'Body weight', null, true, Math.round, 'log-day', null)}
+        <p class="log-max ${latest ? '' : 'is-blank'}">${latest ? `${Units.showWeight(trend)} <span>${unit} trend</span>` : '—'}</p>
+        <p class="log-sub bw-rate">${rateText}</p>
+        ${latest ? `<p class="bw-scale">Scale: ${Units.showWeight(latest.lbs)} ${unit} on ${shortDate(fromDayKey(latest.day))}</p>` : ''}
+        ${trendChart(days)}
         <form id="bw-form" class="bw-form">
           <input name="weight" type="text" inputmode="decimal" placeholder="Today's weight (${unit})" autocomplete="off" aria-label="Today's body weight in ${unit}">
           <button class="btn btn-primary btn-small">Log</button>

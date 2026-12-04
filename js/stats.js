@@ -1,5 +1,6 @@
-// stats.js — per-muscle numbers for the muscle map and set summaries:
-// growth comes from logged workouts, planned sets from your cycle, actual sets from the last 7 days.
+// stats.js — numbers worked out from saved data, never saved themselves:
+// per-muscle growth from logged workouts, planned sets from your cycle, actual sets from the last
+// 7 days, and the body weight trend (bodyWeightTrend() at the end).
 // Everything here counts primary muscles only: each set of an exercise is 1 set for each of its
 // primary muscles. Secondary muscles are still saved on every exercise (the user's choice was to stop
 // counting them, not to drop them), but no number here adds them in.
@@ -40,6 +41,36 @@ function addSets(muscles, sources, info, sets, row) {
     if (same) same.sets += sets;
     else list.push({ ...row, sets });
   }
+}
+
+// ---------- Body weight trend ----------
+// The scale jumps around by a few pounds from day to day (water, food), which hides the real
+// direction. So Profile shows a smoothed trend weight and a rate of change instead.
+//
+// The trend is an exponentially weighted moving average (EWMA, from The Hacker's Diet):
+//   trend = trend + alpha × (weight − trend)
+// Each weigh-in pulls the trend a little toward it. The user chose this over a 7-day average on
+// purpose (don't swap it back): it starts from the very first weigh-in instead of needing a week;
+// it copes with skipped days; and one heavy day nudges it a little, where a 7-day average jumps up
+// and then shows a fake drop a week later when that day falls out of the window.
+//
+// Plain EWMA assumes a weigh-in every day, so alpha is scaled by the days since the last one:
+//   alpha for this weigh-in = 1 − (1 − TREND_ALPHA) ^ days
+// A reading after a 10-day break pulls the trend about as hard as 10 daily readings would.
+//
+// The rate (per week) is a straight line fitted (least squares) through the actual weigh-ins of the
+// last RATE_WINDOW_DAYS days. It uses the scale readings, not the trend: the trend lags behind, so a
+// rate taken from it comes out too small. It's only shown once there's enough data (RATE_MIN_*):
+// a confident wrong number is worse than none.
+const TREND_ALPHA = 0.1;        // how strongly one day's weigh-in moves the trend
+const RATE_WINDOW_DAYS = 21;    // the rate looks at weigh-ins from the last 21 days (today included)
+const RATE_MIN_HISTORY_DAYS = 14; // …once the first weigh-in ever is at least 14 days old
+const RATE_MIN_WEIGH_INS = 5;   // …and there are at least 5 weigh-ins in those 21 days
+
+// Whole days from one 'YYYY-MM-DD' to another (UTC, so a clock change never makes a day 23 hours).
+function daysBetween(fromKey, toKey) {
+  const utc = key => { const [y, m, d] = key.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((utc(toKey) - utc(fromKey)) / DAY_MS);
 }
 
 // Most sets first, then by name.
@@ -196,5 +227,54 @@ const Stats = {
     }
     sortSources(sources);
     return { muscles, sources };
+  },
+
+  // The body weight trend and rate, from the whole body weight log (see "Body weight trend" above).
+  // Always worked out from every weigh-in ever, never a date range of them: cutting the list first
+  // would restart the trend at the cut. Nothing is saved; the log itself is never changed.
+  //   log = [{ day: 'YYYY-MM-DD', lbs }] (Store.data.bodyWeightLog)   today = 'YYYY-MM-DD'
+  // Returns (all weights in lbs):
+  //   days    = [{ day, lbs (that day's weigh-in; two on one day are averaged), trend }], oldest first
+  //   trend   = the latest trend weight (null with no weigh-ins)
+  //   latest  = the latest weigh-in { day, lbs } (what the scale said)
+  //   rate    = lbs per week (null until there's enough data, see RATE_MIN_*)
+  //   inWindow = how many weigh-ins are in the last RATE_WINDOW_DAYS days
+  bodyWeightTrend(log = Store.data.bodyWeightLog, today = dayKey(new Date())) {
+    // One weigh-in per day: the log already keeps one, but average any doubles to be safe.
+    const byDay = {};
+    for (const e of log) {
+      if (!(e.lbs > 0)) continue;
+      (byDay[e.day] || (byDay[e.day] = [])).push(e.lbs);
+    }
+    const days = Object.keys(byDay).sort().map(day => ({ day, lbs: byDay[day].reduce((a, b) => a + b, 0) / byDay[day].length }));
+
+    // The trend: the first weigh-in starts it at its own value.
+    let trend = null;
+    let prev = null;
+    for (const d of days) {
+      if (trend === null) trend = d.lbs;
+      else {
+        const alpha = 1 - (1 - TREND_ALPHA) ** daysBetween(prev, d.day);
+        trend += alpha * (d.lbs - trend);
+      }
+      d.trend = trend;
+      prev = d.day;
+    }
+
+    // The rate: a least-squares line through the last 21 days' weigh-ins; its slope is lbs per day.
+    const recent = days.filter(d => { const age = daysBetween(d.day, today); return age >= 0 && age < RATE_WINDOW_DAYS; });
+    const enoughHistory = days.length && daysBetween(days[0].day, today) >= RATE_MIN_HISTORY_DAYS;
+    let rate = null;
+    if (enoughHistory && recent.length >= RATE_MIN_WEIGH_INS) {
+      const xs = recent.map(d => daysBetween(recent[0].day, d.day));
+      const meanX = xs.reduce((a, b) => a + b, 0) / xs.length;
+      const meanY = recent.reduce((a, d) => a + d.lbs, 0) / recent.length;
+      let top = 0;
+      let bottom = 0;
+      recent.forEach((d, i) => { top += (xs[i] - meanX) * (d.lbs - meanY); bottom += (xs[i] - meanX) ** 2; });
+      if (bottom > 0) rate = (top / bottom) * 7;
+    }
+    const last = days[days.length - 1] || null;
+    return { days, trend, latest: last && { day: last.day, lbs: last.lbs }, rate, inWindow: recent.length };
   },
 };
