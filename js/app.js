@@ -1860,7 +1860,7 @@ backBtn.addEventListener('click', () => {
 // ---------- Dragging a place in the cycle, or an exercise to another place in its workout ----------
 // Press and hold a card (HOLD_MS) to pick it up, then drag it and let go.
 // Moving your finger before then scrolls the page as usual. A copy of the card follows
-// your finger (moved with transform only, so it stays smooth on iPhone) and the other cards make
+// your finger up and down, staying in line with the list (moved with transform only, so it stays smooth on iPhone) and the other cards make
 // room as you go. Near the top or bottom of the screen the page scrolls.
 // An exercise's card is tall, so while one is held every card shrinks to its name
 // (body.is-reordering). That works on a workout's screen and during the workout, where the order
@@ -1869,7 +1869,8 @@ backBtn.addEventListener('click', () => {
 const HOLD_MS = 350;
 const EDGE_PX = 90;
 // { id, card, cycle (true for a place in the cycle), list (the cards it moves among), startOrder,
-//   ghost, startX, startY, x, y, offsetX, offsetY, active, timer }
+//   ghost, pointerId (the finger holding it), startX, startY, x, y, left (the copy's fixed
+//   sideways place), offsetY, active, timer }
 let drag = null;
 let dragEndedAt = 0;
 
@@ -1889,8 +1890,10 @@ appEl.addEventListener('pointerdown', event => {
   const card = canHoldPlanned ? planned
     : cycleItem && !event.target.closest('.cycle-remove') ? cycleItem
     : event.target.closest('#exercise-list .ex-toggle')?.parentElement;
-  if (!card || card.parentElement.children.length < 2) return;
+  // (drag is already set if another finger is down: a second finger never takes over a drag.)
+  if (drag || !card || card.parentElement.children.length < 2) return;
   drag = { id: card.dataset.planEx || card.dataset.cycleItem, card, cycle: card === cycleItem, list: card.parentElement,
+    pointerId: event.pointerId,
     startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, active: false };
   drag.timer = setTimeout(pickUp, HOLD_MS);
 });
@@ -1904,7 +1907,9 @@ function pickUp() {
   let rect = drag.card.getBoundingClientRect();
   window.scrollBy(0, rect.top + rect.height / 2 - drag.y);
   rect = drag.card.getBoundingClientRect();
-  drag.offsetX = drag.startX - rect.left;
+  // The copy only moves up and down: it stays lined up with the cards under it however far the
+  // finger strays sideways (the list is one column, so sideways means nothing).
+  drag.left = rect.left;
   drag.offsetY = rect.height / 2;
   drag.ghost = drag.card.cloneNode(true);
   drag.ghost.classList.add('drag-ghost');
@@ -1950,7 +1955,7 @@ function reorderUnderFinger() {
 }
 
 function moveGhost() {
-  drag.ghost.style.transform = `translate(${drag.x - drag.offsetX}px, ${drag.y - drag.offsetY}px) scale(1.03)`;
+  drag.ghost.style.transform = `translate(${drag.left}px, ${drag.y - drag.offsetY}px) scale(1.03)`;
   reorderUnderFinger();
 }
 
@@ -1983,15 +1988,16 @@ function endDrag(drop) {
   drag = null;
 }
 
+// Only the finger that picked the card up moves it or drops it; any other finger is ignored.
 window.addEventListener('pointermove', event => {
-  if (!drag) return;
+  if (!drag || event.pointerId !== drag.pointerId) return;
   drag.x = event.clientX;
   drag.y = event.clientY;
   if (drag.active) moveGhost();
   else if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 8) endDrag(false); // it's a scroll
 });
-window.addEventListener('pointerup', () => endDrag(true));
-window.addEventListener('pointercancel', () => endDrag(false));
+window.addEventListener('pointerup', event => { if (event.pointerId === drag?.pointerId) endDrag(true); });
+window.addEventListener('pointercancel', event => { if (event.pointerId === drag?.pointerId) endDrag(false); });
 
 // Holding a card picks it up; don't also open the long-press menu.
 appEl.addEventListener('contextmenu', event => {
@@ -2002,6 +2008,18 @@ appEl.addEventListener('contextmenu', event => {
 // (iPhone Safari needs this on touchmove, and it must not be passive).
 window.addEventListener('touchmove', event => {
   if (drag?.active) event.preventDefault();
+}, { passive: false });
+
+// ---------- No pinch zoom ----------
+// iPhone Safari ignores "user-scalable=no" in the viewport tag, so pinching is stopped here: its
+// own pinch events (gesture…) are cancelled, and so is any finger movement while two or more fingers
+// are down. One finger is never touched, so scrolling, swiping and dragging work as before.
+// passive: false is needed, or Safari ignores preventDefault().
+['gesturestart', 'gesturechange', 'gestureend'].forEach(type => {
+  document.addEventListener(type, event => event.preventDefault(), { passive: false });
+});
+document.addEventListener('touchmove', event => {
+  if (event.touches.length > 1) event.preventDefault();
 }, { passive: false });
 
 // ---------- Swiping an exercise on a workout's screen (like iPhone Mail) ----------

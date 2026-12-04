@@ -19,6 +19,10 @@ html, body {
      (clip, not hidden, so the sticky top bar still works) */
   overflow-x: clip;
 }
+/* No double-tap zoom: "manipulation" keeps scrolling (and pinching, which app.js stops) but drops
+   the double-tap, so quick taps on + Add set or a set's boxes never zoom the page. Every text box is
+   16px or bigger too, which stops iPhone zooming in when one is tapped. */
+html { touch-action: manipulation; }
 
 /* Every page is at least as tall as the whole screen. On the iPhone home-screen app, a page shorter
    than the screen (like the Workouts tab) made the fixed tab bar sit about half an inch up, with an
@@ -1684,6 +1688,33 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 @media (prefers-reduced-motion: reduce) {
   .overlay, .overlay * { animation: none !important; }
   .spark { display: none; }
+}
+
+/* ---------- Sideways: "Turn your phone upright" ---------- */
+/* iPhone can't lock a web app to portrait, so a phone held sideways gets this full-screen note on
+   top of everything and the page can't scroll behind it. Turning back upright shows the app exactly
+   as it was (nothing is redrawn or rotated: a rotated page would break the dragged card, which needs
+   position: fixed). Only on touch screens (pointer: coarse, no hover), so a computer's wide browser
+   window isn't covered. */
+.rotate-note { display: none; }
+@media (orientation: landscape) and (pointer: coarse) and (hover: none) {
+  html, body { overflow: hidden; }
+  .rotate-note {
+    position: fixed;
+    inset: 0;
+    z-index: 100; /* above pop-ups, toasts and the dragged card */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: var(--pad-screen);
+    background: var(--bg);
+    color: var(--text-primary);
+    text-align: center;
+  }
+  .rotate-note svg { color: var(--success); }
+  .rotate-note p { margin: 0; font-size: var(--fs-item); font-weight: 600; }
 }
 
 /* ---------- Controls on a card or pop-up ---------- */
