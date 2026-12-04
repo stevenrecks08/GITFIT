@@ -146,43 +146,61 @@ function setsRow(action, id, isOpen, label, fraction, sets, extraClass = '') {
     </button>`;
 }
 
-// Sets per muscle (planned for the cycle or a workout, or logged in the last 7 days): a row with a
-// bar for each muscle, under a small heading for its group. Tapping a muscle shows the exercises
-// behind its number, each opening its workout (planned) or its log (logged).
-// All the bars share one scale (the most-trained muscle fills its bar), so any two can be compared.
+// Sets per muscle (planned for the cycle or a workout, or logged in the last 7 days), as a tree:
+// one row per muscle group (Chest, Back, …, from MUSCLE_GROUPS) with its total, which opens to a row
+// for each of its muscles; a muscle opens to the exercises behind its number, each opening its
+// workout (planned) or its log (logged). A group's total is the sum of its muscles.
+// Bars share one scale per level: the biggest group fills its bar, and the most-trained muscle
+// fills its bar, so any two groups (or any two muscles) can be compared.
 //   sets = Stats.cyclePlannedSets(), plannedSets([workout]) or actualSets()
-//   open = Set of muscle ids that are expanded
-//   hideEmpty = leave out muscles with no sets (a single workout, which would be full of zeros)
-//   changed = Set of muscle ids that just changed (shown in green)
+//   open = Set of the rows that are opened up: muscle ids, and 'g:' + a group's name ('g:Back')
+//   hideEmpty = leave out groups and muscles with no sets (a single workout, which would be full of
+//               zeros). Otherwise every group and muscle shows, 0s included.
+//   changed = Set of muscle ids that just changed (bold; their group too, so it shows while closed)
 //   table = which list this is (data-table), so app.js remembers its open rows separately
 //   empty = what it says when there's nothing at all
 function plannedSetsTable(sets, open, { hideEmpty = false, changed = new Set(), table = 'planned', empty = 'No exercises planned yet.' } = {}) {
   const { muscles, sources } = sets;
-  const values = Object.values(muscles);
-  if (!values.length) return `<p class="empty">${empty}</p>`;
-  const scale = Math.max(...values);
+  if (!Object.keys(muscles).length) return `<p class="empty">${empty}</p>`;
+  const groupTotal = group => Object.keys(group.muscles).reduce((sum, id) => sum + (muscles[id] || 0), 0);
+  const muscleScale = Math.max(...Object.values(muscles)) || 1;
+  const groupScale = Math.max(...MUSCLE_GROUPS.map(groupTotal)) || 1;
+
+  // One muscle: its row, opening to the exercises behind its number.
+  const muscleBlock = (id, name) => {
+    const count = muscles[id] || 0;
+    const isOpen = open.has(id);
+    const list = sources[id] || [];
+    const detail = list.length
+      ? `<ul class="sets-sources">${list.map(s => `
+          <li><button type="button" class="src-row" data-action="${s.action}" data-id="${esc(s.id)}">
+            <span class="src-name">${esc(s.name)}<span class="src-where">${esc(s.where)}</span></span>
+            <span class="src-num">${setsText(s.sets)}</span>
+          </button></li>`).join('')}</ul>`
+      : `<p class="sets-none">${table === 'actual' ? 'Nothing logged trained this.' : 'No planned exercise trains this.'}</p>`;
+    return `
+      <div class="sets-block ${isOpen ? 'is-open' : ''}" data-block="${id}">
+        ${setsRow('toggle-muscle', id, isOpen, name, count / muscleScale, count,
+          `is-muscle ${changed.has(id) ? 'is-changed' : ''}`)}
+        <div class="collapse"><div class="collapse-inner">${detail}</div></div>
+      </div>`;
+  };
 
   const blocks = MUSCLE_GROUPS.map(group => {
-    const rows = Object.entries(group.muscles).filter(([id]) => !hideEmpty || muscles[id]).map(([id, name]) => {
-      const count = muscles[id] || 0;
-      const isOpen = open.has(id);
-      const list = sources[id] || [];
-      const detail = list.length
-        ? `<ul class="sets-sources">${list.map(s => `
-            <li><button type="button" class="src-row" data-action="${s.action}" data-id="${esc(s.id)}">
-              <span class="src-name">${esc(s.name)}<span class="src-where">${esc(s.where)}</span></span>
-              <span class="src-role is-${s.role}">${s.role}</span>
-              <span class="src-num">${setsText(s.sets)}</span>
-            </button></li>`).join('')}</ul>`
-        : `<p class="sets-none">${table === 'actual' ? 'Nothing logged trained this.' : 'No planned exercise trains this.'}</p>`;
-      return `
-        <div class="sets-block ${isOpen ? 'is-open' : ''}" data-block="${id}">
-          ${setsRow('toggle-muscle', id, isOpen, name, count / scale, count,
-            `is-muscle ${changed.has(id) ? 'is-changed' : ''}`)}
-          <div class="collapse"><div class="collapse-inner">${detail}</div></div>
-        </div>`;
-    }).join('');
-    return rows ? `<p class="sets-heading">${group.name}</p>${rows}` : '';
+    const total = groupTotal(group);
+    if (hideEmpty && !total) return '';
+    const key = `g:${group.name}`;
+    const isOpen = open.has(key);
+    const ids = Object.keys(group.muscles).filter(id => !hideEmpty || muscles[id]);
+    const wasChanged = ids.some(id => changed.has(id));
+    return `
+      <div class="sets-block is-group-block ${isOpen ? 'is-open' : ''}" data-block="${esc(key)}">
+        ${setsRow('toggle-muscle', esc(key), isOpen, group.name, total / groupScale, total,
+          `is-group ${wasChanged ? 'is-changed' : ''}`)}
+        <div class="collapse"><div class="collapse-inner"><div class="sets-children">
+          ${ids.map(id => muscleBlock(id, group.muscles[id])).join('')}
+        </div></div></div>
+      </div>`;
   }).join('');
   return `<div class="card sets-table" data-table="${table}">${blocks}</div>`;
 }
@@ -194,7 +212,8 @@ function setsInfoButton(open) {
 function setsInfoBox(open) {
   return `
     <div class="map-info" id="sets-info" ${open ? '' : 'hidden'}>
-      <p>Each set counts as 1 set for an exercise's primary muscles, and ½ set for its secondary muscles.</p>
+      <p>Each set counts as 1 set for each of the exercise's primary muscles. Secondary muscles aren't counted.</p>
+      <p>A group's number (Chest, Back, …) adds up its muscles. Tap a group to see them.</p>
       <p>The cycle is one time through it: a workout that's in it twice counts twice.</p>
     </div>`;
 }
@@ -539,10 +558,12 @@ function lastDoneText(workoutId) {
   return days <= 0 ? 'last done today' : days === 1 ? 'last done yesterday' : `last done ${days} days ago`;
 }
 
-// "5 exercises · last done 3 days ago"
+// "5 exercises · 16 sets · last done 3 days ago". The sets are every exercise's planned sets added
+// up (not logged sets, and not split by muscle).
 function workoutMeta(w) {
   const count = w.exercises.length;
-  return `${count} exercise${count === 1 ? '' : 's'} · ${lastDoneText(w.id)}`;
+  const sets = w.exercises.reduce((sum, ex) => sum + (ex.sets || 0), 0);
+  return `${count} exercise${count === 1 ? '' : 's'}${count ? ` · ${sets} set${sets === 1 ? '' : 's'}` : ''} · ${lastDoneText(w.id)}`;
 }
 
 // Where "Move to another workout" can send an exercise: the other workouts of the split its
@@ -1090,7 +1111,7 @@ const Views = {
           <select id="custom-equipment" name="equipment">${equipmentOptions}</select>
         </div>
         ${musclePicker('primary', 'Primary muscles', '1 set each')}
-        ${musclePicker('secondary', 'Secondary muscles', '½ set each')}
+        ${musclePicker('secondary', 'Secondary muscles', 'not counted in sets')}
         ${isEdit ? `<p class="muted note">Changes apply in every workout that uses this exercise.
           Past workouts keep the muscles they were logged with.</p>` : ''}
         <button class="btn btn-primary">${saveLabel || (isEdit ? 'Save changes' : 'Save exercise')}</button>
@@ -2102,14 +2123,12 @@ const Views = {
       return head(counted.length ? `${percent(average)} in ${Stats.GROWTH_WEEKS} weeks` : 'Not enough data') + countedRows + waitingRows;
     }
     // Nothing logged that trains it as a primary muscle: say so, and what's in the plan for it.
-    const planned = Stats.cyclePlannedSets().sources[id] || [];
-    const secondary = planned.filter(s => s.role === 'secondary').map(s => s.name);
-    const primary = planned.filter(s => s.role === 'primary').map(s => s.name);
+    // (Planned sets count primary muscles only, so every exercise listed here trains it as primary.)
+    const primary = (Stats.cyclePlannedSets().sources[id] || []).map(s => s.name);
     const named = names => esc(new Set(names).size > 1 ? `${names[0]} and others` : names[0]);
     return head('Not enough data')
       + note(`No exercise you've logged in the last ${Stats.GROWTH_WEEKS} weeks trains this as a primary muscle.`)
-      + (primary.length ? note(`${named(primary)} in your plan will count once logged in ${Stats.MIN_WEEKS} different weeks.`) : '')
-      + (secondary.length ? note(`It gets sets from ${named(secondary)}, but those only count toward its planned sets.`) : '');
+      + (primary.length ? note(`${named(primary)} in your plan will count once logged in ${Stats.MIN_WEEKS} different weeks.`) : '');
   },
 
   // ---------- Log: search for an exercise to see its history ----------

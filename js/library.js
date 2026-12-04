@@ -1,8 +1,8 @@
 // library.js — the built-in exercise library, the muscle catalog, and search.
 //
 // Every exercise lists the muscles it works:
-//   primary   → counts as 1 set for that muscle per set done
-//   secondary → counts as 0.5 sets
+//   primary   → counts as 1 set for that muscle per set done (planned sets, actual sets, the map)
+//   secondary → saved and shown when picking muscles, but not counted anywhere
 // Days in your week point at an exercise here by its id (refId).
 
 // The muscle catalog, grouped. The id (left) is what's saved; the label is what's shown.

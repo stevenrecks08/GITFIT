@@ -1,7 +1,8 @@
 // stats.js — per-muscle numbers for the muscle map and set summaries:
 // growth comes from logged workouts, planned sets from your cycle, actual sets from the last 7 days.
-// For planned and actual sets, every exercise trains its primary muscles fully (1) and secondary
-// muscles half (0.5). Growth and levels only look at primary muscles.
+// Everything here counts primary muscles only: each set of an exercise is 1 set for each of its
+// primary muscles. Secondary muscles are still saved on every exercise (the user's choice was to stop
+// counting them, not to drop them), but no number here adds them in.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -27,23 +28,18 @@ function loggedSince(since) {
   return list;
 }
 
-// Calls add(muscleId, share) for every muscle an exercise trains.
-function forEachMuscle(entry, add) {
-  for (const m of entry.primary) add(m, 1);
-  for (const m of entry.secondary) add(m, 0.5);
-}
-
-// Adds an exercise's sets to the muscles it trains, and to the list of exercises behind each
-// muscle's number (one row per `key`, so the same exercise in two workouts gets two rows).
+// Adds an exercise's sets to its primary muscles (1 set each; secondary muscles aren't counted),
+// and to the list of exercises behind each muscle's number (one row per `key`, so the same exercise
+// in two workouts gets two rows).
 //   row = what the row shows: { key, name, where, action, id } (action/id = what tapping it opens)
 function addSets(muscles, sources, info, sets, row) {
-  forEachMuscle(info, (m, share) => {
-    muscles[m] = (muscles[m] || 0) + sets * share;
+  for (const m of info.primary || []) {
+    muscles[m] = (muscles[m] || 0) + sets;
     const list = sources[m] || (sources[m] = []);
     const same = list.find(s => s.key === row.key);
-    if (same) same.sets += sets * share;
-    else list.push({ ...row, sets: sets * share, role: share === 1 ? 'primary' : 'secondary' });
-  });
+    if (same) same.sets += sets;
+    else list.push({ ...row, sets });
+  }
 }
 
 // Most sets first, then by name.
@@ -147,8 +143,8 @@ const Stats = {
   },
 
   // Planned sets (not logged workouts) for a list of workouts:
-  //   muscles = { muscleId: sets }       each exercise's target sets × 1 (primary) or × 0.5 (secondary)
-  //   sources = { muscleId: [ { name, where (the workout's name), sets, role: 'primary' | 'secondary',
+  //   muscles = { muscleId: sets }       each exercise's target sets, for each of its primary muscles
+  //   sources = { muscleId: [ { name, where (the workout's name), sets,
   //                             action: 'open-workout', id (the workout's id) } ] }
   //                                      the exercises behind each muscle's number, most sets first
   //                                      (one row per workout an exercise is in)

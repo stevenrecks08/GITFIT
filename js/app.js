@@ -114,7 +114,7 @@ let autoOpenExercise = true;
 let openPlanEx = new Set();
 
 // Where Back goes from a log or past workout opened from another screen, with how that screen was left:
-//   [{ hash, openExerciseId, openPlanEx, logState, scrollY }]  (a Log can open a workout, which can open a Log, …)
+//   [{ hash, openExerciseId, openPlanEx, openRows, logState, scrollY }]  (a Log can open a workout, which can open a Log, …)
 let returnStack = [];
 
 // The screens whose Back can return to where they were opened from (with goAndReturn()).
@@ -122,7 +122,7 @@ const RETURN_VIEWS = ['past', 'exercise-log', 'workout'];
 
 // Remembers this screen, then goes to another one that Back should return from.
 function goAndReturn(hash) {
-  returnStack.push({ hash: location.hash || '#/', openExerciseId, openPlanEx, logState, scrollY: window.scrollY });
+  returnStack.push({ hash: location.hash || '#/', openExerciseId, openPlanEx, openRows, logState, scrollY: window.scrollY });
   go(hash);
 }
 
@@ -130,13 +130,15 @@ function goAndReturn(hash) {
 // stays on the Workouts tab until Close, or until the app is fully closed.
 let summary = null;
 
-// The cycle's planned sets card on Edit cycle: which muscles are expanded. Kept while the
-// app is open, so going into a workout and back leaves them as they were.
-const openSets = new Set();
-let setsInfoOpen = false; // whether its "i" is open
-
-// "Actual sets, last 7 days" on Profile: which muscles are expanded.
-const openActual = new Set();
+// Which rows of each sets-per-muscle list are opened up: groups ('g:Back') and muscles ('lats').
+//   planned = the cycle's planned sets on Edit cycle, strip = the strip on a workout's screen,
+//   actual = "Actual sets, last 7 days" on Profile.
+// Everything starts closed each time you go to a screen (the user's choice); what you open stays
+// open while you're there (the screen redraws after an edit) and when Back returns to it from a
+// workout or log opened from the list (saved in returnStack). See newOpenRows() / hashchange.
+const newOpenRows = () => ({ planned: new Set(), strip: new Set(), actual: new Set() });
+let openRows = newOpenRows();
+let setsInfoOpen = false; // whether the cycle card's "i" is open
 
 // Past workouts: the calendar's month (null = this month) and the day tapped (or null).
 let historyState = { month: null, day: null };
@@ -145,7 +147,6 @@ let historyState = { month: null, day: null };
 // workout or the whole cycle, which muscles are expanded in it, and which muscles the last
 // edit changed (shown in green until you leave the screen or edit something else).
 const strip = { open: false, mode: 'workout', infoOpen: false };
-const stripRows = new Set();
 let plannedChanged = new Set();
 
 // Swap for today on the workout screen: whose exercise search is open, and what's typed.
@@ -541,7 +542,7 @@ function buildScreen(route, setup = false, peek = false) {
   } else if (route.view === 'home') {
     screen = summary ? Views.summary(summary) : Views.home();
   } else if (route.view === 'cycle') {
-    screen = Views.cycleEdit(openSets, setsInfoOpen);
+    screen = Views.cycleEdit(openRows.planned, setsInfoOpen);
   } else if (route.view === 'history') {
     screen = Views.history(historyState);
   } else if (route.view === 'past') {
@@ -551,7 +552,7 @@ function buildScreen(route, setup = false, peek = false) {
     if (!peek) pastEdit = edit;
     screen = Views.pastWorkout(session, edit);
   } else if (route.view === 'profile') {
-    screen = Views.profile(map, openActual);
+    screen = Views.profile(map, openRows.actual);
   } else if (route.view === 'settings') {
     screen = Views.settings();
   } else if (route.view === 'body-weight') {
@@ -579,7 +580,7 @@ function buildScreen(route, setup = false, peek = false) {
       screen = Views.workout(Store.draftWorkout(), draft, openExerciseId, swap, quickAdd, picker);
     } else {
       // Not started: look at it and change it. Start workout is what starts it (and the timer).
-      screen = Views.workoutPreview(workout, { picker, strip, stripRows, changed: plannedChanged, open: openPlanEx });
+      screen = Views.workoutPreview(workout, { picker, strip, stripRows: openRows.strip, changed: plannedChanged, open: openPlanEx });
     }
   }
 
@@ -1210,7 +1211,7 @@ const actions = {
   'strip-mode'(mode) {
     strip.mode = mode;
     document.getElementById('sets-strip').outerHTML =
-      plannedStrip(Store.getWorkout(currentRoute().workoutId), strip, stripRows, plannedChanged);
+      plannedStrip(Store.getWorkout(currentRoute().workoutId), strip, openRows.strip, plannedChanged);
   },
 
   'delete-workout'(id) {
@@ -1374,11 +1375,11 @@ const actions = {
     card.querySelector('.preview-toggle').setAttribute('aria-expanded', isOpen);
   },
 
-  // Planned sets: tap a muscle to show the exercises behind its number.
-  // Only the row's class changes (no redraw), so CSS can slide it open smoothly.
+  // Sets per muscle: tap a group (id 'g:Back') to show its muscles, or a muscle to show the
+  // exercises behind its number. Only the row's class changes (no redraw), so CSS can slide it open.
   'toggle-muscle'(id, button) {
     const table = button.closest('.sets-table').dataset.table;
-    toggleSetsBlock(table === 'strip' ? stripRows : table === 'actual' ? openActual : openSets, id, button);
+    toggleSetsBlock(openRows[table], id, button);
   },
 
   // Swap for today: open the exercise search under this exercise.
@@ -2171,10 +2172,11 @@ function fillPeek(dir) {
   const hash = target === 'back' ? backBtn.dataset.href : target;
   const restoring = returnStack.at(-1)?.hash === hash ? returnStack.at(-1) : null;
   // The screen is drawn with the state it will have, then everything is put back as it was.
-  const saved = { openExerciseId, openPlanEx, logState, picker, swap, quickAdd, autoOpenExercise, plannedChanged };
+  const saved = { openExerciseId, openPlanEx, openRows, logState, picker, swap, quickAdd, autoOpenExercise, plannedChanged };
   const stripOpen = strip.open;
   openExerciseId = restoring ? restoring.openExerciseId : null;
   openPlanEx = restoring ? restoring.openPlanEx : new Set();
+  openRows = restoring?.openRows || newOpenRows();
   logState = restoring ? restoring.logState : { month: null, day: null, range: 'all' };
   picker = newPicker();
   swap = { exerciseId: null, query: '' };
@@ -2187,7 +2189,7 @@ function fillPeek(dir) {
   try {
     screen = buildScreen(route, false, true);
   } finally {
-    ({ openExerciseId, openPlanEx, logState, picker, swap, quickAdd, autoOpenExercise, plannedChanged } = saved);
+    ({ openExerciseId, openPlanEx, openRows, logState, picker, swap, quickAdd, autoOpenExercise, plannedChanged } = saved);
     strip.open = stripOpen;
   }
   if (!screen) return false;
@@ -2701,6 +2703,7 @@ window.addEventListener('hashchange', () => {
   strip.open = false;
   openExerciseId = back ? back.openExerciseId : null;
   openPlanEx = back ? back.openPlanEx : new Set();
+  openRows = back?.openRows || newOpenRows(); // a new visit starts with every group closed
   autoOpenExercise = !back;
   swap = { exerciseId: null, query: '' };
   quickAdd = { open: false, query: '' };

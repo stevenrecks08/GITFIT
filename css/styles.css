@@ -1342,10 +1342,13 @@ main.is-searching { padding-bottom: 100vh; }
 .legend-levels i { width: 12px; height: 12px; border-radius: var(--r-swatch); }
 
 /* ---------- Sets per muscle (Edit cycle, the strip on a workout's screen, Profile) ---------- */
-/* Muscle rows open to the exercises behind them, under a small heading for each group */
+/* A row per muscle group, which opens to its muscles; a muscle opens to the exercises behind it */
 .sets-table { padding: 8px var(--pad-card); }
-.sets-heading { margin: 12px 0 4px; font-size: var(--fs-small); font-weight: 600; color: var(--text-secondary); }
-.sets-table > .sets-heading:first-child { margin-top: 8px; }
+.sets-row.is-group { font-weight: 600; }
+/* A group's muscles sit indented under it. Their name column is narrower by the same amount, so
+   every bar, group or muscle, starts and ends at the same place. */
+.sets-children { padding-left: 16px; }
+.sets-children .sets-row { grid-template-columns: 16px 112px 1fr 2.6em; }
 .sets-row {
   display: grid;
   grid-template-columns: 16px 128px 1fr 2.6em; /* fixed widths, so all the bars line up */
@@ -1420,8 +1423,6 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 .src-row:active { opacity: 0.6; }
 .src-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .src-where { display: block; margin-top: 2px; font-size: var(--fs-tiny); color: var(--text-secondary); }
-.src-role { font-size: var(--fs-tiny); color: var(--text-secondary); }
-.src-role.is-primary { color: var(--text-primary); font-weight: 600; }
 .src-num { min-width: 2.2em; text-align: right; font-weight: 600; }
 .sets-none { margin: 0 0 8px 28px; font-size: var(--fs-meta); color: var(--text-secondary); }
 
