@@ -1332,6 +1332,65 @@ const Store = {
     return history.sort((a, b) => new Date(a.date) - new Date(b.date));
   },
 
+  // ---------- Best sets ----------
+  // A set's "best" score follows the same rules as the finish summary's new bests:
+  //   most exercises: its estimated max (estimateMax(), Epley)
+  //   timed (plank): the seconds held
+  //   bodyweight: two separate tracks, 'reps' (no added weight: the reps) and 'weighted'
+  //               (added weight: the estimated max of the added weight alone)
+  // A set that isn't on the track, or isn't filled in enough to score, scores null.
+  bestTrack(refId, set) {
+    if (!Library.isRepsOnly(refId)) return 'main';
+    return set.weight ? 'weighted' : 'reps';
+  },
+  setScore(refId, set, track = this.bestTrack(refId, set)) {
+    const reps = Number(set.reps) || 0;
+    if (!reps) return null;
+    if (Library.isTimed(refId)) return reps;
+    if (track === 'reps') return set.weight ? null : reps;
+    if (track === 'weighted' && !set.weight) return null;
+    return estimateMax({ weight: set.weight, reps });
+  },
+
+  // The all-time best set from finished workouts: { set, date, score } or null if there's none yet.
+  // track: 'main', or on a bodyweight exercise 'reps' or 'weighted' (see setScore()).
+  bestSet(refId, track) {
+    let best = null;
+    for (const h of this.exerciseHistory(refId)) {
+      for (const set of h.sets) {
+        const score = this.setScore(refId, set, track);
+        if (score != null && (!best || score > best.score)) best = { set, date: h.date, score };
+      }
+    }
+    return best;
+  },
+
+  // The best set shown on an exercise's "Last … · Best …" line during a workout. On a bodyweight
+  // exercise, that's the track last time was done on (weighted if any set had added weight).
+  bestForLine(refId, last) {
+    if (!Library.isRepsOnly(refId)) return this.bestSet(refId, 'main');
+    const weighted = last?.sets.some(s => s.weight);
+    return this.bestSet(refId, weighted ? 'weighted' : 'reps') || this.bestSet(refId, weighted ? 'reps' : 'weighted');
+  },
+
+  // During a workout: which of an exercise's sets are a new best, as [true/false] per draft set.
+  // A set is one when it beats every finished workout and every set above it today, on its track.
+  // The first time ever doing an exercise (or a track) doesn't count, like on the summary,
+  // or every new exercise would be all new bests.
+  draftNewBests(exerciseId, refId) {
+    const sets = this.data.draft?.entries[exerciseId] || [];
+    const top = {}; // track → best score so far (history first, then today's sets as they go)
+    return sets.map(set => {
+      const track = this.bestTrack(refId, set);
+      if (!(track in top)) top[track] = this.bestSet(refId, track)?.score ?? null;
+      const score = this.setScore(refId, set, track);
+      if (score == null || top[track] == null) return false;
+      if (score <= top[track]) return false;
+      top[track] = score;
+      return true;
+    });
+  },
+
   // Exercises you've logged, most recent first: [{ refId, name, date (last done), count (workouts) }]
   loggedExercises() {
     const list = new Map();

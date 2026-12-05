@@ -41,6 +41,22 @@ function lastSummary(last, timed = false, bw = false) {
   return last ? `Last: ${last.sets.map(set => formatSet(set, timed, bw)).join(', ')}` : 'No history yet';
 }
 
+// "Last: 110×8, 110×7 · Best: 110×11 (Nov 28)" on a closed exercise during a workout. Best is the
+// all-time best set (Store.bestForLine()). When it doesn't all fit, "Best: …" moves whole to a
+// second line and the Last sets end in "…", so the card grows by one line at most (styles.css).
+function lastAndBest(last, best, timed = false, bw = false) {
+  return `<span class="ex-sub ex-last">
+    <span class="last-sets">${lastSummary(last, timed, bw)}</span>
+    ${best ? `<span class="last-best">Best: ${formatSet(best.set, timed, bw)} (${shortDate(best.date)})</span>` : ''}
+  </span>`;
+}
+
+// The small "New best" tag on a set during a workout, shown as soon as the set beats the
+// all-time best (Store.draftNewBests()). data-set-best lets app.js show and hide it as you type.
+function setBestTag(exerciseId, index, isBest) {
+  return `<span class="set-best" data-set-best="${esc(exerciseId)}|${index}" ${isBest ? '' : 'hidden'}>New best</span>`;
+}
+
 // Going heavier: the next weight up from `lbs`, as "140 lbs" (5 lbs more, or 2.5 kg).
 function heavierText(lbs) {
   return `${Number(Units.showWeight(lbs)) + (Units.isMetric() ? 2.5 : 5)} ${Units.weightUnit()}`;
@@ -1317,6 +1333,7 @@ const Views = {
       // workout's screen before it's started).
       let body = '';
       {
+        const newBests = Store.draftNewBests(ex.id, refId);
         const setRows = draft.entries[ex.id].map((set, i) => {
           const lastReps = last?.sets[i]?.reps;
           // The set's number becomes a green ✓ once its reps are typed (app.js updates it as you type).
@@ -1324,8 +1341,11 @@ const Views = {
             ${setNumber(ex.id, i, set.reps !== '' && set.reps != null)}
             ${timed ? LOCKED_WEIGHT : bwBox(bw, `<input type="text" inputmode="decimal" value="${Units.showWeight(set.weight)}" placeholder="${bw ? '' : unit}"
               data-ex="${ex.id}" data-set="${i}" data-field="weight" aria-label="Set ${i + 1} ${bw ? 'added ' : ''}weight in ${unit}">`)}
-            <input type="text" inputmode="numeric" value="${esc(set.reps)}" placeholder="${lastReps ?? ''}"
-              data-ex="${ex.id}" data-set="${i}" data-field="reps" aria-label="Set ${i + 1} ${timed ? 'seconds' : 'reps'}">`;
+            <div class="reps-cell">
+              <input type="text" inputmode="numeric" value="${esc(set.reps)}" placeholder="${lastReps ?? ''}"
+                data-ex="${ex.id}" data-set="${i}" data-field="reps" aria-label="Set ${i + 1} ${timed ? 'seconds' : 'reps'}">
+              ${setBestTag(ex.id, i, newBests[i])}
+            </div>`;
         }).join('');
 
         // Swap for today: a button, or the exercise search once it's tapped.
@@ -1389,7 +1409,7 @@ const Views = {
               <span class="ex-title">${esc(info.name)}</span>
               ${swapped ? `<span class="ex-sub swap-note">Swapped for today · planned: ${esc(plannedName)}</span>` : ''}
               ${ex.today ? '<span class="ex-sub swap-note">Added for today only</span>' : ''}
-              <span class="ex-sub">${lastSummary(last, timed, bw)}</span>
+              ${lastAndBest(last, Store.bestForLine(refId, last), timed, bw)}
               ${nextWeightNote(ex)}
             </span>
             <span class="tag">${esc(Library.primaryLabel(info))}</span>

@@ -2374,6 +2374,7 @@ appEl.addEventListener('input', event => {
   Store.updateDraftSet(input.dataset.ex, Number(input.dataset.set), field, value);
   if (field === 'weight' && value != null) fillWeightDown(input.dataset.ex, Number(input.dataset.set), value);
   if (field === 'reps') refreshSetNumber(input.dataset.ex, Number(input.dataset.set), value !== '');
+  refreshNewBests(input.dataset.ex);
   refreshWorkoutProgress(input.dataset.ex);
 });
 
@@ -2410,6 +2411,19 @@ function renderSliding(wasOpenId) {
 function refreshSetNumber(exerciseId, index, done) {
   const el = document.querySelector(`[data-set-num="${exerciseId}|${index}"]`);
   if (el) el.outerHTML = setNumber(exerciseId, index, done);
+}
+
+// The "New best" tags on an exercise's sets, as you type (a weight typed above can change the sets
+// below it too, so every set of the exercise is checked). Shown and hidden in place, no redraw.
+function refreshNewBests(exerciseId) {
+  // The exercise as it's done today: a swapped-in one has its own history.
+  const planned = Store.draftWorkout()?.exercises.find(e => e.id === exerciseId);
+  if (!planned) return;
+  const refId = Store.swappedRef(exerciseId) || planned.refId;
+  Store.draftNewBests(exerciseId, refId).forEach((isBest, i) => {
+    const tag = document.querySelector(`[data-set-best="${exerciseId}|${i}"]`);
+    if (tag) tag.hidden = !isBest;
+  });
 }
 
 // As sets are typed in: the Next button and the sets counter, without a redraw (which would
