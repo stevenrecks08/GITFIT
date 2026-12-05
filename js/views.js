@@ -480,12 +480,14 @@ function spanText(days) {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-// The Log's lines under its top number (Store.logGrowth()):
-//   "Average of your last 3 sessions", then "+10.5% over 3 months" (or "Not enough data yet"),
-//   then "Last best: 32 days ago".
-function growthLines(g, range) {
-  if (!g.count) return '';
-  const avg = g.count === 1 ? 'From your last session' : `Average of your last ${g.count} sessions`;
+// The Log's lines under its top number (Store.logGrowth()): "Average of your last 3 sessions"
+// (or "No sessions in the last 6 weeks"), then "+10.5% over 3 months" (or "Not enough data yet")
+// with an "i" that explains the line of best fit. infoOpen = whether that explanation is showing.
+const GROWTH_INFO = 'A line is fitted through every session in the window. The percent is how much that line rose from start to end, so one bad workout barely moves it.';
+function growthLines(g, range, infoOpen = false) {
+  if (!g.hasHistory) return '';
+  const avg = !g.count ? 'No sessions in the last 6 weeks'
+    : g.count === 1 ? 'From your last session' : `Average of your last ${g.count} sessions`;
   let pct = 'Not enough data yet';
   if (g.growth) {
     const value = Math.round(g.growth.pct * 1000) / 10; // one decimal, e.g. 10.5
@@ -496,7 +498,10 @@ function growthLines(g, range) {
   // "Not enough data yet" is only a stand-in for the percent, so it's small and gray, not a headline.
   return `
     <p class="log-avg">${avg}</p>
-    <p class="${g.growth ? 'log-growth' : 'log-avg'}">${pct}</p>`;
+    <p class="${g.growth ? 'log-growth' : 'log-avg'}">${pct}
+      <button type="button" class="info-btn" data-action="growth-info" aria-label="How this percent is worked out" aria-expanded="${infoOpen}"><span>i</span></button>
+    </p>
+    <div class="map-info" id="growth-info" ${infoOpen ? '' : 'hidden'}><p>${GROWTH_INFO}</p></div>`;
 }
 
 // "today", "1 day ago", "19 days ago", counting calendar days.
@@ -2358,7 +2363,7 @@ const Views = {
         ${bwSwitch}
         <p class="log-label">${timed ? 'Current hold' : 'Current reps'}</p>
         <p class="log-max ${avgScore != null ? '' : 'is-blank'}">${avgScore != null ? `${avgScore} <span>${scoreUnit(avgScore)}</span>` : '—'}</p>
-        ${growthLines(growth, state.range || 'all')}
+        ${growthLines(growth, state.range || 'all', state.growthInfo)}
         <div class="log-stats">
           ${top ? logStatRow('Best ever', `${scoreOf(top)} ${scoreUnit(scoreOf(top))}`, [`${shortDate(top.date)} (${daysAgoText(top.date)})`]) : ''}
           ${lastScored ? logStatRow('Last session', `${scoreOf(lastScored)} ${scoreUnit(scoreOf(lastScored))}`, [shortDate(lastScored.date)]) : ''}
@@ -2370,7 +2375,7 @@ const Views = {
         ${bwSwitch}
         <p class="log-label">Current estimated max</p>
         <p class="log-max ${growth.current != null ? '' : 'is-blank'}">${growth.current != null ? `${Units.showWeight(growth.current)} <span>${unit}</span>` : '—'}</p>
-        ${growthLines(growth, state.range || 'all')}
+        ${growthLines(growth, state.range || 'all', state.growthInfo)}
         <!-- Best ever (the set with the highest estimated max, and how long ago) and Last session (the
              latest workout's top set): the only two lines about single sets, so "best" is said once
              (the user's cleanup). Actual 1-rep max only once one has been logged. -->

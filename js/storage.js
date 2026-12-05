@@ -1389,31 +1389,46 @@ const Store = {
   },
 
   // What the Log's top card shows (the user's spec):
-  //   current: the average of the last 3 workouts' scores (fewer if there aren't 3), count: how many
-  //   growth: { pct (0.105 = +10.5%), spanDays, named (true when the span is the picked range) }
+  //   current: the average of the last 3 workouts' scores, only counting workouts from the last
+  //            6 weeks, so a layoff doesn't blend old numbers in (null if there are none)
+  //   count: how many workouts went into it (0–3); hasHistory: anything logged on this track at all
+  //   growth: { pct (0.105 = +10.5%), spanDays, named (true when the span fills the picked range) }
   //           or null for "Not enough data yet"
-  // (How long ago the best was is on the Best ever row now, from the best set's own date.)
-  // range = '3m', '1y' or 'all': the baseline is the 3 workouts just before that long ago. With
-  // fewer than 3 before then, and for All time, it's workouts 2, 3 and 4 (the first time doing a
-  // lift isn't a real starting point), and the real span is shown instead of the range's name.
-  // A percent needs 3 workouts at both ends and 4+ weeks between their middle workouts' dates.
+  // Growth is a line of best fit (least squares) through every workout's score inside the picked
+  // range (3 months, 1 year or all time), from the first workout in it to the latest. The percent is
+  // how much that line rose from its start to its end, so one bad workout barely moves it. It never
+  // goes past the data: with only 5 weeks logged, it's "over 5 weeks" even on 3 months.
+  // It needs 5+ workouts and 3+ weeks between the first and last of them.
   logGrowth(refId, track, range, now = Date.now()) {
     const scores = this.sessionScores(refId, track);
-    const average = list => list.reduce((sum, s) => sum + s.score, 0) / list.length;
-    const recent = scores.slice(-3);
-    const result = { current: recent.length ? average(recent) : null, count: recent.length, growth: null };
+    const recent = scores.filter(s => s.time >= now - 42 * DAY_MS).slice(-3);
+    const result = {
+      current: recent.length ? recent.reduce((sum, s) => sum + s.score, 0) / recent.length : null,
+      count: recent.length, hasHistory: scores.length > 0, growth: null,
+    };
 
     const rangeDays = { '3m': 91, '1y': 365 }[range];
-    let baseline = null, named = false;
-    if (rangeDays) {
-      const before = scores.filter(s => s.time < now - rangeDays * DAY_MS);
-      if (before.length >= 3) { baseline = before.slice(-3); named = true; }
-    }
-    if (!baseline && scores.length >= 4) baseline = scores.slice(1, 4);
-    if (!baseline || recent.length < 3) return result;
-    const spanDays = (recent[1].time - baseline[1].time) / DAY_MS; // middle workout to middle workout
-    if (spanDays < 28) return result;
-    result.growth = { pct: average(recent) / average(baseline) - 1, spanDays, named };
+    const windowStart = rangeDays ? now - rangeDays * DAY_MS : -Infinity;
+    const span = scores.filter(s => s.time >= windowStart);
+    if (span.length < 5) return result;
+    const t0 = span[0].time;
+    const spanDays = (span[span.length - 1].time - t0) / DAY_MS;
+    if (spanDays < 21) return result;
+
+    // Least squares: the straight line (score = start + slope × days) closest to every workout.
+    const xs = span.map(s => (s.time - t0) / DAY_MS);
+    const ys = span.map(s => s.score);
+    const meanX = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
+    let top = 0, bottom = 0;
+    xs.forEach((x, i) => { top += (x - meanX) * (ys[i] - meanY); bottom += (x - meanX) ** 2; });
+    const slope = top / bottom;
+    const startValue = meanY - slope * meanX;       // the line at the first workout
+    const endValue = startValue + slope * spanDays; // …and at the latest
+    if (startValue <= 0) return result;
+    // The range's name is shown when there's history from before it (the window is full);
+    // otherwise the real span, e.g. "over 5 weeks".
+    result.growth = { pct: endValue / startValue - 1, spanDays, named: Boolean(rangeDays) && scores[0].time < windowStart };
     return result;
   },
 

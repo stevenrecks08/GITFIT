@@ -1793,6 +1793,13 @@ const actions = {
   },
 
   // The "i" next to the map's caption: how the numbers are worked out.
+  // The "i" by the Log's growth percent: opens its explanation in place (no redraw).
+  'growth-info'(_, button) {
+    logState.growthInfo = !logState.growthInfo;
+    document.getElementById('growth-info').hidden = !logState.growthInfo;
+    button.setAttribute('aria-expanded', logState.growthInfo);
+  },
+
   'map-info'(_, button) {
     map.infoOpen = !map.infoOpen;
     document.getElementById('map-info').hidden = !map.infoOpen;
