@@ -1373,6 +1373,60 @@ const Store = {
     return this.bestSet(refId, weighted ? 'weighted' : 'reps') || this.bestSet(refId, weighted ? 'reps' : 'weighted');
   },
 
+  // ---------- The Log's top number and growth ----------
+  // Each workout's score for the Log's top number, oldest first: [{ time (ms), score }]. The score is
+  // its first set that counts on the track (setScore(): estimated max, seconds held, or reps), so
+  // every workout is measured the same way. Workouts with no such set are left out.
+  sessionScores(refId, track) {
+    const list = [];
+    for (const h of this.exerciseHistory(refId)) {
+      for (const set of h.sets) {
+        const score = this.setScore(refId, set, track);
+        if (score != null) { list.push({ time: new Date(h.date).getTime(), score }); break; }
+      }
+    }
+    return list;
+  },
+
+  // What the Log's top card shows (the user's spec):
+  //   current: the average of the last 3 workouts' scores (fewer if there aren't 3), count: how many
+  //   growth: { pct (0.105 = +10.5%), spanDays, named (true when the span is the picked range) }
+  //           or null for "Not enough data yet"
+  //   lastBest: when a set last beat every set before it (the very first workout counts as the
+  //             first best), or null with no history
+  // range = '3m', '1y' or 'all': the baseline is the 3 workouts just before that long ago. With
+  // fewer than 3 before then, and for All time, it's workouts 2, 3 and 4 (the first time doing a
+  // lift isn't a real starting point), and the real span is shown instead of the range's name.
+  // A percent needs 3 workouts at both ends and 4+ weeks between their middle workouts' dates.
+  logGrowth(refId, track, range, now = Date.now()) {
+    const scores = this.sessionScores(refId, track);
+    const average = list => list.reduce((sum, s) => sum + s.score, 0) / list.length;
+    const recent = scores.slice(-3);
+    const result = { current: recent.length ? average(recent) : null, count: recent.length, growth: null, lastBest: null };
+
+    // Last best: every set of every workout, oldest first.
+    let best = null;
+    for (const h of this.exerciseHistory(refId)) {
+      for (const set of h.sets) {
+        const score = this.setScore(refId, set, track);
+        if (score != null && (best == null || score > best)) { best = score; result.lastBest = new Date(h.date).getTime(); }
+      }
+    }
+
+    const rangeDays = { '3m': 91, '1y': 365 }[range];
+    let baseline = null, named = false;
+    if (rangeDays) {
+      const before = scores.filter(s => s.time < now - rangeDays * DAY_MS);
+      if (before.length >= 3) { baseline = before.slice(-3); named = true; }
+    }
+    if (!baseline && scores.length >= 4) baseline = scores.slice(1, 4);
+    if (!baseline || recent.length < 3) return result;
+    const spanDays = (recent[1].time - baseline[1].time) / DAY_MS; // middle workout to middle workout
+    if (spanDays < 28) return result;
+    result.growth = { pct: average(recent) / average(baseline) - 1, spanDays, named };
+    return result;
+  },
+
   // The most reps ever logged at a weight (lbs), from finished workouts, for the faded number in
   // a reps box. A weight never used falls back to the nearest lower weight that has been; with
   // nothing lower (or no history at all) it's null. No weight counts as 0, so a bodyweight

@@ -1485,6 +1485,10 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 .log-max { margin: 4px 0 0; font-size: var(--fs-stat); font-weight: 700; color: var(--text-primary); }
 .log-max span { font-size: var(--fs-meta); font-weight: 600; color: var(--text-secondary); }
 .log-sub { margin: 4px 0 12px; font-size: var(--fs-meta); color: var(--text-secondary); }
+/* Under the top number: "Average of your last 3 sessions" and "Last best: …" in gray, and the
+   growth ("+10.5% over 3 months") in white between them (growthLines() in views.js). */
+.log-avg { margin: 2px 0 0; font-size: var(--fs-small); color: var(--text-secondary); }
+.log-growth { margin: 8px 0 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text-primary); }
 /* Actual 1-rep max: one small line under the estimate — white number, gray label and date */
 .log-actual { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 0 0 12px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: var(--fs-meta); }
 .log-actual-label { color: var(--text-secondary); }

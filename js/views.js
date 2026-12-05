@@ -473,6 +473,35 @@ function logCalendar(month, logged, selected, minMonth, maxMonth, emptyNote, pre
     </div>`;
 }
 
+// A number of days as a short span: "3.5 weeks", "2 months", "1.5 years" (to the nearest half).
+function spanText(days) {
+  const half = n => Math.max(0.5, Math.round(n * 2) / 2);
+  const [n, word] = days < 56 ? [half(days / 7), 'week'] : days < 730 ? [half(days / 30.44), 'month'] : [half(days / 365), 'year'];
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+// The Log's lines under its top number (Store.logGrowth()):
+//   "Average of your last 3 sessions", then "+10.5% over 3 months" (or "Not enough data yet"),
+//   then "Last best: 32 days ago".
+function growthLines(g, range) {
+  if (!g.count) return '';
+  const avg = g.count === 1 ? 'From your last session' : `Average of your last ${g.count} sessions`;
+  let pct = 'Not enough data yet';
+  if (g.growth) {
+    const value = Math.round(g.growth.pct * 1000) / 10; // one decimal, e.g. 10.5
+    const sign = value > 0 ? '+' : value < 0 ? '−' : '';
+    const over = g.growth.named ? { '3m': '3 months', '1y': '1 year' }[range] : spanText(g.growth.spanDays);
+    pct = `${sign}${Math.abs(value)}% over ${over}`;
+  }
+  const days = g.lastBest == null ? null
+    : Math.round((fromDayKey(dayKey(new Date())) - fromDayKey(dayKey(new Date(g.lastBest)))) / DAY_MS);
+  const ago = days == null ? '' : days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+  return `
+    <p class="log-avg">${avg}</p>
+    <p class="log-growth">${pct}</p>
+    ${ago ? `<p class="log-avg">Last best: ${ago}</p>` : ''}`;
+}
+
 // Each time an exercise was done, newest first, each opening that workout.
 // With a lot of them, only the newest show until Show all is tapped.
 const LOG_LIST_SIZE = 10;
@@ -2305,19 +2334,26 @@ const Views = {
             aria-pressed="${id === (state.range || 'all')}">${label}</button>`).join('')}
       </div>`;
     const top = scored && scoredHistory.length ? scoredHistory.reduce((a, b) => (scoreOf(b) > scoreOf(a) ? b : a)) : null;
+    // The top number: the average of the last 3 workouts' first sets (not just the latest workout,
+    // so one off day doesn't swing it), with its growth since the picked range (Store.logGrowth()).
+    // The graph still has a dot per workout, so the number won't match the last dot: that's expected.
+    const growth = Store.logGrowth(refId, timed ? 'main' : bw ? (showWeighted ? 'weighted' : 'reps') : 'main', state.range || 'all');
+    const avgScore = growth.current == null ? null : Math.round(growth.current * 10) / 10;
     const maxSection = scored ? `
       <div class="card">
         ${bwSwitch}
-        <p class="log-label">${scoreLabel}</p>
-        <p class="log-max ${top ? '' : 'is-blank'}">${top ? `${scoreOf(top)} <span>${scoreUnit(scoreOf(top))}</span>` : '—'}</p>
-        <p class="log-sub">${top ? `On ${shortDate(top.date)}` : '&nbsp;'}</p>
+        <p class="log-label">${timed ? 'Current hold' : 'Current reps'}</p>
+        <p class="log-max ${avgScore != null ? '' : 'is-blank'}">${avgScore != null ? `${avgScore} <span>${scoreUnit(avgScore)}</span>` : '—'}</p>
+        ${growthLines(growth, state.range || 'all')}
+        <p class="log-sub">${top ? `Best: ${scoreOf(top)} ${scoreUnit(scoreOf(top))} on ${shortDate(top.date)}` : '&nbsp;'}</p>
         ${rangePicker}
         ${maxChart(points, emptyNote, [], scoreLabel, state.day)}
       </div>` : `
       <div class="card">
         ${bwSwitch}
         <p class="log-label">Current estimated max</p>
-        <p class="log-max ${latest ? '' : 'is-blank'}">${latest ? `${Units.showWeight(latest.best.max)} <span>${unit}</span>` : '—'}</p>
+        <p class="log-max ${growth.current != null ? '' : 'is-blank'}">${growth.current != null ? `${Units.showWeight(growth.current)} <span>${unit}</span>` : '—'}</p>
+        ${growthLines(growth, state.range || 'all')}
         <p class="log-sub">${latest ? `Best set on ${shortDate(latest.date)}: ${formatSet(latest.best.set, false, bw)}` : '&nbsp;'}</p>
         <!-- Best ever and actual 1-rep max: one small line each, only when there's something to
              say, so most exercises just show the big number (the user didn't want it cluttered). -->
