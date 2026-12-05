@@ -817,6 +817,9 @@ main.is-searching { padding-bottom: 100vh; }
 .ex-last .last-sets { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ex-last .last-best { position: relative; flex: 0 0 auto; }
 .ex-last .last-best::before { content: '·'; position: absolute; right: calc(100% + 5px); }
+/* The best set itself is white, so it stands out from Last as the number to beat. Not green: green
+   means done, and Best is a target not hit yet (the user's choice). */
+.ex-last .best-value { color: var(--text-primary); }
 /* The same green arrow as on a workout's screen: down when closed, up when open, and the sets slide
    open under it. The muscle tag and the ✓ / "1/3" sit to its left; the badge hides while open. */
 .ex-toggle .chev { flex: 0 0 auto; width: 18px; height: 18px; transform: rotate(90deg); }

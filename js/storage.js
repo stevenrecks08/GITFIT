@@ -1373,6 +1373,28 @@ const Store = {
     return this.bestSet(refId, weighted ? 'weighted' : 'reps') || this.bestSet(refId, weighted ? 'reps' : 'weighted');
   },
 
+  // The most reps ever logged at a weight (lbs), from finished workouts, for the faded number in
+  // a reps box. A weight never used falls back to the nearest lower weight that has been; with
+  // nothing lower (or no history at all) it's null. No weight counts as 0, so a bodyweight
+  // exercise with no added weight, or a plank (its seconds), just has one weight.
+  bestRepsAt(refId, lbs) {
+    const byWeight = new Map(); // weight → most reps
+    for (const h of this.exerciseHistory(refId)) {
+      for (const set of h.sets) {
+        const reps = Number(set.reps) || 0;
+        const weight = set.weight || 0;
+        if (reps && reps > (byWeight.get(weight) || 0)) byWeight.set(weight, reps);
+      }
+    }
+    const target = lbs || 0;
+    let nearest = null;
+    for (const weight of byWeight.keys()) {
+      if (Math.abs(weight - target) < 0.01) return byWeight.get(weight); // exactly this weight
+      if (weight < target && (nearest == null || weight > nearest)) nearest = weight;
+    }
+    return nearest == null ? null : byWeight.get(nearest);
+  },
+
   // During a workout: which of an exercise's sets are a new best, as [true/false] per draft set.
   // A set is one when it beats every finished workout and every set above it today, on its track.
   // The first time ever doing an exercise (or a track) doesn't count, like on the summary,

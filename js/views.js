@@ -47,8 +47,20 @@ function lastSummary(last, timed = false, bw = false) {
 function lastAndBest(last, best, timed = false, bw = false) {
   return `<span class="ex-sub ex-last">
     <span class="last-sets">${lastSummary(last, timed, bw)}</span>
-    ${best ? `<span class="last-best">Best: ${formatSet(best.set, timed, bw)} (${shortDate(best.date)})</span>` : ''}
+    ${best ? `<span class="last-best">Best: <span class="best-value">${formatSet(best.set, timed, bw)}</span> (${shortDate(best.date)})</span>` : ''}
   </span>`;
+}
+
+// The faded number in a set's reps box during a workout: the most reps ever done at the weight in
+// that row (Store.bestRepsAt()), so it's the number to beat. An empty weight box uses last time's
+// weight for that set, except on a bodyweight exercise (empty means no added weight) or a plank
+// (no weight). Blank with no history. app.js updates it as the weight is typed (refreshRepsHints()).
+function repsHint(refId, set, index, last) {
+  let lbs = set.weight;
+  if (lbs == null && !Library.isRepsOnly(refId) && !Library.isTimed(refId)) {
+    lbs = last?.sets[index]?.weight ?? last?.sets[0]?.weight ?? null;
+  }
+  return Store.bestRepsAt(refId, lbs) ?? '';
 }
 
 // The small "New best" tag on a set during a workout, shown as soon as the set beats the
@@ -1335,14 +1347,13 @@ const Views = {
       {
         const newBests = Store.draftNewBests(ex.id, refId);
         const setRows = draft.entries[ex.id].map((set, i) => {
-          const lastReps = last?.sets[i]?.reps;
           // The set's number becomes a green ✓ once its reps are typed (app.js updates it as you type).
           return `
             ${setNumber(ex.id, i, set.reps !== '' && set.reps != null)}
             ${timed ? LOCKED_WEIGHT : bwBox(bw, `<input type="text" inputmode="decimal" value="${Units.showWeight(set.weight)}" placeholder="${bw ? '' : unit}"
               data-ex="${ex.id}" data-set="${i}" data-field="weight" aria-label="Set ${i + 1} ${bw ? 'added ' : ''}weight in ${unit}">`)}
             <div class="reps-cell">
-              <input type="text" inputmode="numeric" value="${esc(set.reps)}" placeholder="${lastReps ?? ''}"
+              <input type="text" inputmode="numeric" value="${esc(set.reps)}" placeholder="${repsHint(refId, set, i, last)}"
                 data-ex="${ex.id}" data-set="${i}" data-field="reps" aria-label="Set ${i + 1} ${timed ? 'seconds' : 'reps'}">
               ${setBestTag(ex.id, i, newBests[i])}
             </div>`;

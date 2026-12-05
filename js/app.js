@@ -2413,7 +2413,7 @@ function refreshSetNumber(exerciseId, index, done) {
   if (el) el.outerHTML = setNumber(exerciseId, index, done);
 }
 
-// The "New best" tags on an exercise's sets, as you type (a weight typed above can change the sets
+// The "New best" tags and the faded reps numbers on an exercise's sets, as you type (a weight typed above can change the sets
 // below it too, so every set of the exercise is checked). Shown and hidden in place, no redraw.
 function refreshNewBests(exerciseId) {
   // The exercise as it's done today: a swapped-in one has its own history.
@@ -2423,6 +2423,12 @@ function refreshNewBests(exerciseId) {
   Store.draftNewBests(exerciseId, refId).forEach((isBest, i) => {
     const tag = document.querySelector(`[data-set-best="${exerciseId}|${i}"]`);
     if (tag) tag.hidden = !isBest;
+  });
+  // The faded number in each reps box: the best reps at that row's weight (repsHint() in views.js).
+  const last = Store.lastFor(planned);
+  Store.data.draft.entries[exerciseId].forEach((set, i) => {
+    const box = document.querySelector(`[data-ex="${exerciseId}"][data-set="${i}"][data-field="reps"]`);
+    if (box) box.placeholder = repsHint(refId, set, i, last);
   });
 }
 
