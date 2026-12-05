@@ -1398,7 +1398,8 @@ const Store = {
   // range (3 months, 1 year or all time), from the first workout in it to the latest. The percent is
   // how much that line rose from its start to its end, so one bad workout barely moves it. It never
   // goes past the data: with only 5 weeks logged, it's "over 5 weeks" even on 3 months.
-  // It needs 5+ workouts and 3+ weeks between the first and last of them.
+  // No minimum beyond what a line needs (the user's choice): 2 workouts on different days. With 2
+  // it's just those two; from 3 on, the line starts evening out one good or bad workout.
   logGrowth(refId, track, range, now = Date.now()) {
     const scores = this.sessionScores(refId, track);
     const recent = scores.filter(s => s.time >= now - 42 * DAY_MS).slice(-3);
@@ -1410,10 +1411,10 @@ const Store = {
     const rangeDays = { '3m': 91, '1y': 365 }[range];
     const windowStart = rangeDays ? now - rangeDays * DAY_MS : -Infinity;
     const span = scores.filter(s => s.time >= windowStart);
-    if (span.length < 5) return result;
+    if (span.length < 2) return result;
     const t0 = span[0].time;
     const spanDays = (span[span.length - 1].time - t0) / DAY_MS;
-    if (spanDays < 21) return result;
+    if (dayKey(span[0].time) === dayKey(span[span.length - 1].time)) return result; // all on one day: no line
 
     // Least squares: the straight line (score = start + slope × days) closest to every workout.
     const xs = span.map(s => (s.time - t0) / DAY_MS);

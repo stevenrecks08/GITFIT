@@ -473,8 +473,13 @@ function logCalendar(month, logged, selected, minMonth, maxMonth, emptyNote, pre
     </div>`;
 }
 
-// A number of days as a short span: "3.5 weeks", "2 months", "1.5 years" (to the nearest half).
+// A number of days as a short span: "5 days", "3.5 weeks", "2 months", "1.5 years" (weeks and
+// longer to the nearest half).
 function spanText(days) {
+  if (days < 14) {
+    const n = Math.max(1, Math.round(days));
+    return `${n} day${n === 1 ? '' : 's'}`;
+  }
   const half = n => Math.max(0.5, Math.round(n * 2) / 2);
   const [n, word] = days < 56 ? [half(days / 7), 'week'] : days < 730 ? [half(days / 30.44), 'month'] : [half(days / 365), 'year'];
   return `${n} ${word}${n === 1 ? '' : 's'}`;
