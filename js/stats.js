@@ -79,50 +79,42 @@ function sortSources(sources) {
 }
 
 const Stats = {
-  GROWTH_WEEKS: 6,
-  MIN_WEEKS: 3, // an exercise needs this many different weeks logged to count for growth
-  ENDS_WEEKS: 2, // growth compares the best of an exercise's first and last this-many weeks
+  GROWTH_WEEKS: 6, // the map looks at the last 6 weeks
 
-  // Every exercise logged in the last 6 weeks and how it's going:
-  //   [{ refId, name, primary, kind ('weight', 'reps' or 'hold'), weeks (different weeks logged),
-  //      counts (enough weeks to count), early, recent (its best in its first and last 2 weeks),
+  // Every exercise logged in the last 6 weeks and how it's going, worked out exactly like the
+  // percent on its Log (Store.fitLine()): each workout's first set is scored (estimated max with
+  // Epley; reps with no added weight on a bodyweight exercise; seconds on a plank), a line of best
+  // fit goes through those scores, and the change is how much the line rose from the first workout
+  // to the latest, so one bad workout barely moves it. It counts from 2 workouts on different days.
+  //   [{ refId, name, primary, kind ('weight', 'reps' or 'hold'), workouts (how many in the 6 weeks),
+  //      counts (a line could be drawn), early, recent (the line's start and end values),
   //      change (% from early to recent) }]
-  // Comparing bests means one bad workout, or even one bad week, doesn't look like getting weaker.
-  // A bodyweight exercise counts as two separate exercises: sets with no added weight use max reps
-  // (8 → 10 reps = +25%), and sets with added weight an estimated max like any other exercise.
-  // A timed one uses its longest hold (40 → 50 sec = +25%).
+  // A bodyweight exercise counts as two separate exercises: sets with no added weight (reps), and
+  // sets with added weight ("Pull-Up (weighted)", the added weight's estimated max).
   exerciseGrowth(now = Date.now()) {
-    const exercises = {};
-    const add = (entry, kind, best, suffix = '') => {
-      if (!best) return; // no reps, or no weight to estimate a max from
-      const key = entry.refId + suffix;
-      if (!exercises[key]) exercises[key] = { entry, kind, name: entry.name + suffix, points: [] };
-      exercises[key].points.push({ time: entry.time, best });
-    };
-    for (const entry of loggedSince(now - this.GROWTH_WEEKS * WEEK_MS)) {
-      const estimate = Math.max(0, ...entry.sets.map(set => estimateMax(set) || 0));
-      // A plank's seconds are saved as its reps.
-      if (Library.isTimed(entry.refId)) add(entry, 'hold', Math.max(0, ...entry.sets.map(set => set.reps || 0)));
-      else if (Library.isRepsOnly(entry.refId)) {
-        add(entry, 'reps', Math.max(0, ...entry.sets.filter(set => !set.weight).map(set => set.reps || 0)));
-        add(entry, 'weight', estimate, ' (weighted)');
-      } else add(entry, 'weight', estimate);
-    }
+    const since = now - this.GROWTH_WEEKS * WEEK_MS;
+    const seen = new Map(); // refId → { name, primary } of each exercise logged in the window
+    for (const entry of loggedSince(since)) if (entry.refId && !seen.has(entry.refId)) seen.set(entry.refId, entry);
 
-    return Object.values(exercises).map(({ entry, kind, name, points }) => {
-      const times = points.map(p => p.time);
-      const ends = this.ENDS_WEEKS * WEEK_MS;
-      const bestWhere = test => Math.max(...points.filter(p => test(p.time)).map(p => p.best));
-      const early = bestWhere(t => t < Math.min(...times) + ends);
-      const recent = bestWhere(t => t > Math.max(...times) - ends);
-      const weeks = new Set(times.map(t => Math.floor((now - t) / WEEK_MS))).size;
-      return { refId: entry.refId, name, kind, primary: entry.primary, weeks, counts: weeks >= this.MIN_WEEKS,
-        early, recent, change: (recent - early) / early * 100 };
-    });
+    const list = [];
+    for (const [refId, entry] of seen) {
+      const tracks = Library.isTimed(refId) ? [['main', 'hold', '']]
+        : Library.isRepsOnly(refId) ? [['reps', 'reps', ''], ['weighted', 'weight', ' (weighted)']]
+        : [['main', 'weight', '']];
+      for (const [track, kind, suffix] of tracks) {
+        const points = Store.sessionScores(refId, track).filter(p => p.time >= since);
+        if (!points.length) continue; // not done this way in the 6 weeks
+        const line = Store.fitLine(points);
+        list.push({ refId, name: entry.name + suffix, kind, primary: entry.primary, workouts: points.length,
+          counts: Boolean(line), early: line?.start, recent: line?.end, change: line ? line.pct * 100 : null });
+      }
+    }
+    return list;
   },
 
-  // { muscleId: % change over the last 6 weeks }: the average over the exercises that train it as
-  // a primary muscle (getting stronger at a bench press doesn't prove the triceps grew).
+  // { muscleId: % change over the last 6 weeks }: the average of the percents (exerciseGrowth()) of
+  // the exercises that train it as a primary muscle (getting stronger at a bench press doesn't
+  // prove the triceps grew).
   // Muscles without enough data are left out.
   muscleGrowth(now = Date.now()) {
     const sums = {};

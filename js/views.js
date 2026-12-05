@@ -139,9 +139,9 @@ const BACKUP_REMINDER_DAYS = 30;
 // What the "i" next to the muscle map's caption says.
 const MAP_INFO = {
   growth: `
-    <p>For each exercise, your best in its first 2 weeks is compared with your best in its last 2 weeks, within the last 6 weeks. So one bad workout won't pull it down.</p>
-    <p>A muscle's percent is the average of the exercises with it as a primary muscle. An exercise counts once it's logged in 3 different weeks.</p>
-    <p>Best means estimated max: weight × (1 + reps ÷ 30). Bodyweight exercises use max reps, and planks use the longest hold. A bodyweight exercise with added weight counts separately, using its estimated max.</p>`,
+    <p>For each exercise, a line is fitted through every workout of it in the last 6 weeks, the same as the percent on its Log. Its percent is how much that line rose from the first workout to the latest, so one bad workout barely moves it.</p>
+    <p>A muscle's percent is the average of the percents of the exercises with it as a primary muscle. An exercise counts once it's logged on 2 different days.</p>
+    <p>Each workout is scored by its first set's estimated max: weight × (1 + reps ÷ 30). Bodyweight exercises use reps, and planks use seconds held. A bodyweight exercise with added weight counts separately, using its estimated max.</p>`,
   level: `
     <p>Each exercise's latest estimated max is compared with published standards for your body weight and sex.</p>
     <p>A muscle shows the best level among the exercises with it as a primary muscle.</p>`,
@@ -2201,7 +2201,7 @@ const Views = {
       legend = `
         <div class="legend-bar" style="background: linear-gradient(90deg, ${MapColors.growth(-GROWTH_SCALE)}, ${MapColors.growth(0)}, ${MapColors.growth(GROWTH_SCALE)})"></div>
         <div class="legend-labels"><span>−${GROWTH_SCALE}%</span><span>Flat</span><span>+${GROWTH_SCALE}%</span></div>
-        <p class="legend-empty"><i></i>Not enough data yet (needs ${Stats.MIN_WEEKS} weeks of a primary exercise)</p>`;
+        <p class="legend-empty"><i></i>Not enough data yet (needs a primary exercise logged on 2 different days)</p>`;
     }
 
     return `
@@ -2257,13 +2257,14 @@ const Views = {
     const all = Stats.exerciseGrowth().filter(e => e.primary.includes(id));
     const counted = all.filter(e => e.counts).sort((a, b) => b.change - a.change);
     const waiting = all.filter(e => !e.counts);
-    const fromTo = e => e.kind === 'hold' ? `${e.early} → ${e.recent} sec`
-      : e.kind === 'reps' ? `${e.early} → ${e.recent} reps`
+    // Each exercise's line of best fit, from its start to its end value (rounded), then its percent.
+    const fromTo = e => e.kind === 'hold' ? `${Math.round(e.early)} → ${Math.round(e.recent)} sec`
+      : e.kind === 'reps' ? `${Math.round(e.early)} → ${Math.round(e.recent)} reps`
       : `${Math.round(Number(Units.showWeight(e.early)))} → ${Math.round(Number(Units.showWeight(e.recent)))} ${Units.weightUnit()}`;
     const countedRows = counted.map(e => row(e.refId, e.name, fromTo(e), percent(e.change))).join('');
     const waitingRows = waiting.length ? `
-      <p class="muscle-sub">Not counted yet (needs ${Stats.MIN_WEEKS} weeks):</p>
-      ${waiting.map(e => row(e.refId, e.name, `Logged ${e.weeks} week${e.weeks === 1 ? '' : 's'}`)).join('')}` : '';
+      <p class="muscle-sub">Not counted yet (needs 2 workouts on different days):</p>
+      ${waiting.map(e => row(e.refId, e.name, e.workouts === 1 ? 'Logged once' : `Logged ${e.workouts} times, all on one day`)).join('')}` : '';
     const average = counted.reduce((sum, e) => sum + e.change, 0) / counted.length;
     if (all.length) {
       return head(counted.length ? `${percent(average)} in ${Stats.GROWTH_WEEKS} weeks` : 'Not enough data') + countedRows + waitingRows;
@@ -2274,7 +2275,7 @@ const Views = {
     const named = names => esc(new Set(names).size > 1 ? `${names[0]} and others` : names[0]);
     return head('Not enough data')
       + note(`No exercise you've logged in the last ${Stats.GROWTH_WEEKS} weeks trains this as a primary muscle.`)
-      + (primary.length ? note(`${named(primary)} in your plan will count once logged in ${Stats.MIN_WEEKS} different weeks.`) : '');
+      + (primary.length ? note(`${named(primary)} in your plan will count once logged on 2 different days.`) : '');
   },
 
   // ---------- Log: search for an exercise to see its history ----------

@@ -1411,26 +1411,35 @@ const Store = {
     const rangeDays = { '3m': 91, '1y': 365 }[range];
     const windowStart = rangeDays ? now - rangeDays * DAY_MS : -Infinity;
     const span = scores.filter(s => s.time >= windowStart);
-    if (span.length < 2) return result;
-    const t0 = span[0].time;
-    const spanDays = (span[span.length - 1].time - t0) / DAY_MS;
-    if (dayKey(span[0].time) === dayKey(span[span.length - 1].time)) return result; // all on one day: no line
+    const line = this.fitLine(span);
+    if (!line) return result;
+    // The range's name is shown when there's history from before it (the window is full);
+    // otherwise the real span, e.g. "over 5 weeks".
+    result.growth = { ...line, named: Boolean(rangeDays) && scores[0].time < windowStart };
+    return result;
+  },
 
-    // Least squares: the straight line (score = start + slope × days) closest to every workout.
-    const xs = span.map(s => (s.time - t0) / DAY_MS);
-    const ys = span.map(s => s.score);
+  // The line of best fit (least squares) through workouts' scores ([{ time, score }], oldest first),
+  // from the first workout to the latest: { start, end (the line's values there), pct (end ÷ start − 1),
+  // spanDays }. The only growth math: the Log's percent and the muscle map both use it.
+  // Needs 2 workouts on different days (the least a line needs, the user's choice); null otherwise.
+  fitLine(points) {
+    if (points.length < 2) return null;
+    const t0 = points[0].time;
+    const spanDays = (points[points.length - 1].time - t0) / DAY_MS;
+    if (dayKey(t0) === dayKey(points[points.length - 1].time)) return null; // all on one day: no line
+    // The straight line (score = start + slope × days) closest to every workout.
+    const xs = points.map(p => (p.time - t0) / DAY_MS);
+    const ys = points.map(p => p.score);
     const meanX = xs.reduce((a, b) => a + b, 0) / xs.length;
     const meanY = ys.reduce((a, b) => a + b, 0) / ys.length;
     let top = 0, bottom = 0;
     xs.forEach((x, i) => { top += (x - meanX) * (ys[i] - meanY); bottom += (x - meanX) ** 2; });
     const slope = top / bottom;
-    const startValue = meanY - slope * meanX;       // the line at the first workout
-    const endValue = startValue + slope * spanDays; // …and at the latest
-    if (startValue <= 0) return result;
-    // The range's name is shown when there's history from before it (the window is full);
-    // otherwise the real span, e.g. "over 5 weeks".
-    result.growth = { pct: endValue / startValue - 1, spanDays, named: Boolean(rangeDays) && scores[0].time < windowStart };
-    return result;
+    const start = meanY - slope * meanX;   // the line at the first workout
+    const end = start + slope * spanDays;  // …and at the latest
+    if (start <= 0) return null;
+    return { start, end, pct: end / start - 1, spanDays };
   },
 
   // The most reps ever logged at a weight (lbs), from finished workouts, for the faded number in
