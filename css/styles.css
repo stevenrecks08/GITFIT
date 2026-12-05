@@ -1461,8 +1461,6 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 .log-actual-value { color: var(--text-primary); font-weight: 600; }
 .log-actual + .log-actual { margin-top: -8px; padding-top: 0; border-top: none; }
 .log-actual-date { color: var(--text-secondary); }
-/* "+12% since Aug 3", over the graph */
-.log-change { margin: 4px 0 0; font-size: var(--fs-meta); font-weight: 600; text-align: left; color: var(--text-secondary); }
 /* Each time an exercise was done */
 .log-list { margin-top: 12px; padding: 0 var(--pad-card); }
 .log-list .muscle-row:first-child { border-top: none; }

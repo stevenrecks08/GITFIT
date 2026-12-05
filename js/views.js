@@ -267,11 +267,25 @@ function fromDayKey(key) {
 // with a small key under the graph. With no points, draws an empty graph with emptyNote written over it.
 // label = what the line is, for the key under the graph. A point with a dayKey can be tapped to
 // show that day's sets; selected = the dayKey shown now (its dot is bigger).
-// tight = the scale hugs the numbers, so small changes show (body weight).
+// tight = the scale hugs the numbers, so small changes show (run times). Without it (lifts) the
+// scale is at least 20% of the middle value wide, so a flat lift looks flat.
 // format = how a number on the side is written (run times are minutes and seconds).
 // dayAction = what tapping a dot runs (with its dayKey).
 // better = which way is a new best: 'higher' (lifts), 'lower' (run times) or null (body weight, no
 // bests). A dot that beat every dot before it is green (the theme's "done" color); the rest are white.
+// The numbers on a graph's side: round ones (…, 1, 2, 5, 10, 20, 50, …) that fall between lo and hi,
+// using the smallest step that gives at most 5 of them, so the scale itself isn't stretched to fit.
+// 184.5 to 225.5 → 190, 200, 210, 220.
+function niceTicks(lo, hi) {
+  for (let size = 1; ; size *= 10) {
+    for (const step of [size, size * 2, size * 5]) {
+      const ticks = [];
+      for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(v);
+      if (ticks.length <= 5) return ticks;
+    }
+  }
+}
+
 function maxChart(points, emptyNote, singles = [], label = 'Estimated max', selected = null, tight = false, format = Math.round, dayAction = 'log-day', better = 'higher') {
   const W = 320, H = 170, L = 40, R = 10, T = 10, B = 24; // size and margins (SVG units)
 
@@ -293,14 +307,30 @@ function maxChart(points, emptyNote, singles = [], label = 'Estimated max', sele
   const t0 = points[0].time;
   const t1 = Math.max(Date.now(), points[points.length - 1].time);
   const values = [...points, ...singles].map(p => p.value);
-  const pad = Math.max((Math.max(...values) - Math.min(...values)) * 0.15, tight ? 0 : Math.max(...values) * 0.05, 1);
-  const lo = Math.max(0, Math.min(...values) - pad);
-  const hi = Math.max(...values) + pad;
+  const min = Math.min(...values), max = Math.max(...values);
+  let lo, hi, ticks;
+  if (tight) {
+    // Run times: the scale hugs the numbers, so a few seconds faster still shows.
+    const pad = Math.max((max - min) * 0.15, 1);
+    lo = Math.max(0, min - pad);
+    hi = max + pad;
+    ticks = [lo, (lo + hi) / 2, hi];
+  } else {
+    // Lifts: the scale is never narrower than 20% of the middle value, so a lift that's barely
+    // moved looks flat instead of dramatic. Otherwise it's the numbers plus 10% of their range
+    // above and below. Either way the numbers sit in the middle.
+    const mid = (min + max) / 2;
+    const span = Math.max((max - min) * 1.2, mid * 0.2, 1);
+    lo = mid - span / 2;
+    hi = mid + span / 2;
+    if (lo < 0) { hi -= lo; lo = 0; } // never below 0
+    ticks = niceTicks(lo, hi);
+  }
 
   const x = t => (t1 === t0 ? (L + W - R) / 2 : L + (t - t0) / (t1 - t0) * (W - L - R));
   const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
 
-  const grid = [lo, (lo + hi) / 2, hi].map(v => `
+  const grid = ticks.map(v => `
     <line class="chart-grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>
     <text class="chart-label" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${format(v)}</text>`).join('');
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.time).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
@@ -413,21 +443,6 @@ function logCalendar(month, logged, selected, minMonth, maxMonth, emptyNote, pre
         ${emptyNote ? `<p class="empty-note"><span>${emptyNote}</span></p>` : ''}
       </div>
     </div>`;
-}
-
-// How an exercise has changed over the points on its graph: "+12% since Aug 3". Like the muscle map,
-// it compares the best of the first and last 2 weeks (or less, on a short graph), so one bad
-// workout doesn't decide it. points = oldest first, with at least 2 days needed.
-function progressLine(points) {
-  if (points.length < 2) return '';
-  const t0 = points[0].time, t1 = points[points.length - 1].time;
-  const ends = Math.min(14 * DAY_MS, (t1 - t0) / 2);
-  const early = Math.max(...points.filter(p => p.time <= t0 + ends).map(p => p.value));
-  const recent = Math.max(...points.filter(p => p.time >= t1 - ends).map(p => p.value));
-  if (!early || dayKey(new Date(t0)) === dayKey(new Date(t1))) return '';
-  const pct = Math.round((recent - early) / early * 100);
-  const since = `since ${shortDate(t0)}`;
-  return `<p class="log-change ${pct > 0 ? 'is-up' : ''}">${pct ? `${pct > 0 ? '+' : '−'}${Math.abs(pct)}% ${since}` : `No change ${since}`}</p>`;
 }
 
 // Each time an exercise was done, newest first, each opening that workout.
@@ -2264,7 +2279,6 @@ const Views = {
         ${bwSwitch}
         <p class="log-label">${scoreLabel}</p>
         <p class="log-max ${top ? '' : 'is-blank'}">${top ? `${scoreOf(top)} <span>${scoreUnit(scoreOf(top))}</span>` : '—'}</p>
-        ${progressLine(points)}
         <p class="log-sub">${top ? `On ${shortDate(top.date)}` : '&nbsp;'}</p>
         ${rangePicker}
         ${maxChart(points, emptyNote, [], scoreLabel, state.day)}
@@ -2273,7 +2287,6 @@ const Views = {
         ${bwSwitch}
         <p class="log-label">Current estimated max</p>
         <p class="log-max ${latest ? '' : 'is-blank'}">${latest ? `${Units.showWeight(latest.best.max)} <span>${unit}</span>` : '—'}</p>
-        ${progressLine(points)}
         <p class="log-sub">${latest ? `Best set on ${shortDate(latest.date)}: ${formatSet(latest.best.set, false, bw)}` : '&nbsp;'}</p>
         <!-- Best ever and actual 1-rep max: one small line each, only when there's something to
              say, so most exercises just show the big number (the user didn't want it cluttered). -->
