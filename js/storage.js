@@ -1392,8 +1392,7 @@ const Store = {
   //   current: the average of the last 3 workouts' scores (fewer if there aren't 3), count: how many
   //   growth: { pct (0.105 = +10.5%), spanDays, named (true when the span is the picked range) }
   //           or null for "Not enough data yet"
-  //   lastBest: when a set last beat every set before it (the very first workout counts as the
-  //             first best), or null with no history
+  // (How long ago the best was is on the Best ever row now, from the best set's own date.)
   // range = '3m', '1y' or 'all': the baseline is the 3 workouts just before that long ago. With
   // fewer than 3 before then, and for All time, it's workouts 2, 3 and 4 (the first time doing a
   // lift isn't a real starting point), and the real span is shown instead of the range's name.
@@ -1402,16 +1401,7 @@ const Store = {
     const scores = this.sessionScores(refId, track);
     const average = list => list.reduce((sum, s) => sum + s.score, 0) / list.length;
     const recent = scores.slice(-3);
-    const result = { current: recent.length ? average(recent) : null, count: recent.length, growth: null, lastBest: null };
-
-    // Last best: every set of every workout, oldest first.
-    let best = null;
-    for (const h of this.exerciseHistory(refId)) {
-      for (const set of h.sets) {
-        const score = this.setScore(refId, set, track);
-        if (score != null && (best == null || score > best)) { best = score; result.lastBest = new Date(h.date).getTime(); }
-      }
-    }
+    const result = { current: recent.length ? average(recent) : null, count: recent.length, growth: null };
 
     const rangeDays = { '3m': 91, '1y': 365 }[range];
     let baseline = null, named = false;

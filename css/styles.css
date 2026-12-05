@@ -1490,6 +1490,13 @@ body:has(.sets-strip) .toast { bottom: calc(48px + var(--toast-gap) + env(safe-a
 .log-avg { margin: 2px 0 0; font-size: var(--fs-small); color: var(--text-secondary); }
 .log-growth { margin: 8px 0 0; font-size: var(--fs-meta); font-weight: 600; color: var(--text-primary); }
 /* Actual 1-rep max: one small line under the estimate — white number, gray label and date */
+.log-stats { margin-top: 12px; }
+/* The value and its details flow as one piece of text beside the label, so on a narrow phone
+   they wrap word by word under each other instead of starting a line with "·". */
+.log-stats .log-actual { flex-wrap: nowrap; }
+.log-actual-label { flex: 0 0 auto; }
+.log-actual-main { flex: 1; min-width: 0; }
+.log-detail { white-space: nowrap; } /* "· Nov 16 (19 days ago)" never splits */
 .log-actual { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 0 0 12px; padding-top: 8px; border-top: 1px solid var(--divider); font-size: var(--fs-meta); }
 .log-actual-label { color: var(--text-secondary); }
 .log-actual-value { color: var(--text-primary); font-weight: 600; }

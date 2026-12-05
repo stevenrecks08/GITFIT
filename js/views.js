@@ -493,13 +493,26 @@ function growthLines(g, range) {
     const over = g.growth.named ? { '3m': '3 months', '1y': '1 year' }[range] : spanText(g.growth.spanDays);
     pct = `${sign}${Math.abs(value)}% over ${over}`;
   }
-  const days = g.lastBest == null ? null
-    : Math.round((fromDayKey(dayKey(new Date())) - fromDayKey(dayKey(new Date(g.lastBest)))) / DAY_MS);
-  const ago = days == null ? '' : days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+  // "Not enough data yet" is only a stand-in for the percent, so it's small and gray, not a headline.
   return `
     <p class="log-avg">${avg}</p>
-    <p class="log-growth">${pct}</p>
-    ${ago ? `<p class="log-avg">Last best: ${ago}</p>` : ''}`;
+    <p class="${g.growth ? 'log-growth' : 'log-avg'}">${pct}</p>`;
+}
+
+// "today", "1 day ago", "19 days ago", counting calendar days.
+function daysAgoText(date) {
+  const days = Math.round((fromDayKey(dayKey(new Date())) - fromDayKey(dayKey(new Date(date)))) / DAY_MS);
+  return days <= 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+// One row under the Log's top number, e.g. "Best ever  432 lbs · 360×6 · Nov 16 (19 days ago)"
+// or "Last session  408 lbs · 360×4 · Dec 4". value = the big part (white); details = the gray rest.
+function logStatRow(label, value, details) {
+  return `
+    <p class="log-actual">
+      <span class="log-actual-label">${label}</span>
+      <span class="log-actual-main"><span class="log-actual-value">${value}</span><span class="log-actual-date">${details.map(d => ` <span class="log-detail">· ${d}</span>`).join('')}</span></span>
+    </p>`;
 }
 
 // Each time an exercise was done, newest first, each opening that workout.
@@ -2334,6 +2347,7 @@ const Views = {
             aria-pressed="${id === (state.range || 'all')}">${label}</button>`).join('')}
       </div>`;
     const top = scored && scoredHistory.length ? scoredHistory.reduce((a, b) => (scoreOf(b) > scoreOf(a) ? b : a)) : null;
+    const lastScored = scored ? scoredHistory[scoredHistory.length - 1] : null;
     // The top number: the average of the last 3 workouts' first sets (not just the latest workout,
     // so one off day doesn't swing it), with its growth since the picked range (Store.logGrowth()).
     // The graph still has a dot per workout, so the number won't match the last dot: that's expected.
@@ -2345,7 +2359,10 @@ const Views = {
         <p class="log-label">${timed ? 'Current hold' : 'Current reps'}</p>
         <p class="log-max ${avgScore != null ? '' : 'is-blank'}">${avgScore != null ? `${avgScore} <span>${scoreUnit(avgScore)}</span>` : '—'}</p>
         ${growthLines(growth, state.range || 'all')}
-        <p class="log-sub">${top ? `Best: ${scoreOf(top)} ${scoreUnit(scoreOf(top))} on ${shortDate(top.date)}` : '&nbsp;'}</p>
+        <div class="log-stats">
+          ${top ? logStatRow('Best ever', `${scoreOf(top)} ${scoreUnit(scoreOf(top))}`, [`${shortDate(top.date)} (${daysAgoText(top.date)})`]) : ''}
+          ${lastScored ? logStatRow('Last session', `${scoreOf(lastScored)} ${scoreUnit(scoreOf(lastScored))}`, [shortDate(lastScored.date)]) : ''}
+        </div>
         ${rangePicker}
         ${maxChart(points, emptyNote, [], scoreLabel, state.day)}
       </div>` : `
@@ -2354,19 +2371,16 @@ const Views = {
         <p class="log-label">Current estimated max</p>
         <p class="log-max ${growth.current != null ? '' : 'is-blank'}">${growth.current != null ? `${Units.showWeight(growth.current)} <span>${unit}</span>` : '—'}</p>
         ${growthLines(growth, state.range || 'all')}
-        <p class="log-sub">${latest ? `Best set on ${shortDate(latest.date)}: ${formatSet(latest.best.set, false, bw)}` : '&nbsp;'}</p>
-        <!-- Best ever and actual 1-rep max: one small line each, only when there's something to
-             say, so most exercises just show the big number (the user didn't want it cluttered). -->
-        ${bestEver && bestEver.best.max > latest.best.max ? `
-          <p class="log-actual">
-            <span class="log-actual-label">Best ever</span>
-            <span class="log-actual-value">${Units.showWeight(bestEver.best.max)} ${unit}</span><span class="log-actual-date">· ${shortDate(bestEver.date)}</span>
-          </p>` : ''}
-        ${single ? `
-          <p class="log-actual">
-            <span class="log-actual-label">Actual 1-rep max</span>
-            <span class="log-actual-value">${Units.showWeight(single.weight)} ${unit}</span><span class="log-actual-date">· ${shortDate(single.date)}</span>
-          </p>` : ''}
+        <!-- Best ever (the set with the highest estimated max, and how long ago) and Last session (the
+             latest workout's top set): the only two lines about single sets, so "best" is said once
+             (the user's cleanup). Actual 1-rep max only once one has been logged. -->
+        <div class="log-stats">
+          ${bestEver ? logStatRow('Best ever', `${Units.showWeight(bestEver.best.max)} ${unit}`,
+            [formatSet(bestEver.best.set, false, bw), `${shortDate(bestEver.date)} (${daysAgoText(bestEver.date)})`]) : ''}
+          ${latest ? logStatRow('Last session', `${Units.showWeight(latest.best.max)} ${unit}`,
+            [formatSet(latest.best.set, false, bw), shortDate(latest.date)]) : ''}
+          ${single ? logStatRow('Actual 1-rep max', `${Units.showWeight(single.weight)} ${unit}`, [shortDate(single.date)]) : ''}
+        </div>
         ${rangePicker}
         ${maxChart(points, emptyNote, singlePoints, 'Estimated max', state.day)}
         <p class="log-formula">Estimated with the Epley formula: weight × (1 + reps ÷ 30)</p>
